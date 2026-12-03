@@ -73,7 +73,7 @@ ET:Legacy 2.86.2 dedicated server, eGmod qagame and pk3, mod folder `legacy_eg`,
 - Real join with `nm_link`: link by IP match, XP written (`etl.db` row correct), still correct after the player left;
   WolfAdmin counted the second visit.
 
-### Live tests of bans, mutes and levels (2.0.2, 2026-12-03)
+### Live tests of bans, mutes and levels (2.0.2 and 2.0.3, 2026-12-03)
 
 Same test server and client, nitmod_link 2.0.1/2.0.2 with WolfAdmin 1.2.1 + `luasql_compat.lua`, one real player whose
 N!tmod account was already linked. The live N!tmod databases hold no bans, mutes or admin levels for that player, so each
@@ -97,6 +97,8 @@ then lifted the change and restored the snapshot from the backup.
 | IP ban, unlinked player, lifted | `nml_lift <ip>`, snapshot restored, main etkey back | bridge row `lifted`; player can join at once |
 | mute, unlinked player (2.0.2) | 1-hour mute row with the player's N!tmod guid and IP, `nml_importnow force`; the second etkey connects without `nm_link`, then with it | not muted either time; with `nm_link` only "claims n_guid ..., already linked to ...: ignored" logged; bridge row stays `active`, nothing in WolfAdmin. Without `nm_link` this is expected (mutes are never applied by IP); with it, it was a gap (a ban is refused in the same case), fixed in 2.0.3 |
 | mute, unlinked player, lifted | `nml_lift <n_guid>`, the second etkey's WolfAdmin player deleted, snapshot restored, main etkey back | no mutes running |
+| mute, unlinked player (2.0.3) | the same mute row, `nml_importnow force`, module 2.0.3; the second etkey connects without `nm_link`, then with it | without `nm_link`: not muted (expected). With it: muted in game; logged "claims n_guid ..., already linked to ...: ignored" and "holds the nkey of ..., muted on N!tmod: mute copied to WolfAdmin"; WolfAdmin `mute` row type 3 for the new `cl_guid` with the N!tmod expiry; bridge row stays `active` (the account's own player would still get it) |
+| mute, unlinked player (2.0.3), lifted | `nml_lift <n_guid>`, the second etkey's WolfAdmin player deleted with its alias and test mute, snapshot restored, main etkey back | no mutes running |
 
 Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
 engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
@@ -105,7 +107,6 @@ deploy, `nml_importnow force` and `nml_banlist` worked from the server console.
 
 ### Not tested yet
 
-- 2.0.3's mute copy for a new etkey presenting a muted account's `nm_link` on a live server (scenario tests only).
 - Bans, mutes and admin levels from a real N!tmod moderation history (the live tests used rows added to a snapshot copy).
 - Harvest with real players online on a N!tmod server (only bots were online).
 - Lua builds other than 5.4 (the import needs 5.3+).
