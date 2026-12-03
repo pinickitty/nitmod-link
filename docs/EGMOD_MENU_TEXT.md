@@ -4,13 +4,15 @@
 **Found on:** 2026-12-03, on a test server running with `fs_game legacy_eg`, joined from an ET:Legacy 2.86.2 Windows client.
 **Updated:** 2026-12-03, adding issue 2; later the same day, adding what the workaround for issue 2 was checked against
 live (the build on the test server was unchanged); then adding a summary of the day's testing; then adding where
-the workaround for issue 2 is published (nitmod_link 2.0.3 release).
+the workaround for issue 2 is published (nitmod_link 2.0.3 release); then adding a note on `GeoIP.dat` under
+`legacy_eg`.
 
 1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
 2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
 
 Also: [Summary of the testing on eGmod, 2026-12-03](#summary-of-the-testing-on-egmod-2026-12-03) (what else was exercised, all
-working apart from the two issues).
+working apart from the two issues), and a [note on `GeoIP.dat`](#note-geoipdat-is-not-found-under-legacy_eg) (not an
+eGmod bug, but admins will run into it).
 
 ---
 
@@ -177,6 +179,26 @@ so servers running eGmod with WolfAdmin will carry it until a fixed build is out
 
 On a luasql that already returns `nil` for an empty result (stock ET:Legacy's, checked by our tests) the wrapper
 changes nothing, so it can stay in place after eGmod is fixed.
+
+---
+
+# Note: GeoIP.dat is not found under legacy_eg
+
+Not a bug in eGmod, but something eGmod's install instructions could mention, because it comes from running under a
+folder other than `legacy` (like issue 1).
+
+The official ET:Legacy 2.86.2 package installs `GeoIP.dat` (the country database behind players' flags) into
+`legacy/`, together with WolfAdmin (CMake options `INSTALL_GEOIP` and `INSTALL_WOLFADMIN`). The game module opens it
+with `trap_FS_FOpenFile("GeoIP.dat", ...)` in `GeoIP_open()` (`src/game/g_geoip.c`), which searches only the
+`fs_game` folder and `etmain`. Under `fs_game legacy_eg` the server log shows
+
+```
+GeoIP: Error opening database GeoIP.dat
+```
+
+and there are no country flags. Copying `legacy/GeoIP.dat` into `legacy_eg/` fixes it: on our test server the next map
+change logged `GeoIP is enabled. Database memory size: 2100.66 kb`. The same applies to the package's WolfAdmin: it
+stays in `legacy/` and is never loaded under `legacy_eg`.
 
 ---
 
