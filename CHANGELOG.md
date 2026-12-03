@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.3 (2026-12-03)
+- Mute evasion: a player presenting the `nm_link` of a muted N!tmod account linked to someone else (a new etkey) now gets
+  the mute in WolfAdmin too, once while it runs there; the account's own player still gets it. Before, only bans were
+  checked this way, so a new etkey shook off a N!tmod mute (found in a live test).
+- `nml_status` lists imported files in a fixed order (files imported in the same second could swap places).
+- Tests: a mute evader in the module scenarios (muted, no second copy on reconnect).
+
 ## 2.0.2 (2026-12-03)
 - rcon commands `nml_import` and `nml_bans` renamed `nml_importnow` and `nml_banlist`: a command with the name of a
   cvar never reaches the module (the engine shows or sets the cvar instead), so `nml_import force` set the cvar

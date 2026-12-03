@@ -39,13 +39,15 @@ Phase 1 (first map):
 - **Charlie**, permanently banned: linked, ban moved to WolfAdmin (expires 2147483647, reason `N!tmod: aimbot (by Admin)`), refused;
 - an unlinked player on a banned IP: refused, nothing written to WolfAdmin;
 - another `cl_guid` presenting Charlie's banned `nm_link`: refused, not linked;
+- a new etkey presenting Bravo's muted `nm_link` from another IP: let in, not linked, the mute copied to WolfAdmin for its
+  `cl_guid`; connecting again adds no second copy;
 - **Delta** from another IP: pending; `nml_approve`, `nml_reject`, then `nml_link` replaces the rejected link;
 - SQL-injection attempts in `cl_guid`, `ip` and `nm_link`: ignored, no error;
 - map change (`firstTime 0`): nothing happens;
 - `nml_status`, `nml_pending`, `nml_banlist`, `nml_importnow` (skips imported files), usage errors, `nml_lift <ip>`.
 
 Phase 2 (module reloaded, first call is `et_ClientConnect` as after `lua_restart`):
-- Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP; Alpha gets nothing new;
+- Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP; Alpha gets nothing new; the mute evader gets no second copy;
 - `nml_importnow force` re-reads both files without bringing back the lifted ban or re-applying XP.
 
 `check_state.py` then asserts every link, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute row and level,
@@ -93,6 +95,8 @@ then lifted the change and restored the snapshot from the backup.
 | ban evasion undone | `nml_lift <n_guid>`, WolfAdmin ban set to expire now, snapshot restored, main etkey back | no bans running |
 | IP ban, unlinked player | 1-hour ban row with no N!tmod guid on the player's last IP, `nml_importnow force`; the second etkey (no link, not in WolfAdmin) connects without `nm_link` after a game restart | refused by nitmod_link with the carried-over ban message; logged "refused: N!tmod ban (n_guid , ip ...)"; bridge row stays `active`; WolfAdmin never saw the connect (no player row added: the first refusal stops the later Lua modules) |
 | IP ban, unlinked player, lifted | `nml_lift <ip>`, snapshot restored, main etkey back | bridge row `lifted`; player can join at once |
+| mute, unlinked player (2.0.2) | 1-hour mute row with the player's N!tmod guid and IP, `nml_importnow force`; the second etkey connects without `nm_link`, then with it | not muted either time; with `nm_link` only "claims n_guid ..., already linked to ...: ignored" logged; bridge row stays `active`, nothing in WolfAdmin. Without `nm_link` this is expected (mutes are never applied by IP); with it, it was a gap (a ban is refused in the same case), fixed in 2.0.3 |
+| mute, unlinked player, lifted | `nml_lift <n_guid>`, the second etkey's WolfAdmin player deleted, snapshot restored, main etkey back | no mutes running |
 
 Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
 engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
@@ -101,6 +105,7 @@ deploy, `nml_importnow force` and `nml_banlist` worked from the server console.
 
 ### Not tested yet
 
+- 2.0.3's mute copy for a new etkey presenting a muted account's `nm_link` on a live server (scenario tests only).
 - Bans, mutes and admin levels from a real N!tmod moderation history (the live tests used rows added to a snapshot copy).
 - Harvest with real players online on a N!tmod server (only bots were online).
 - Lua builds other than 5.4 (the import needs 5.3+).

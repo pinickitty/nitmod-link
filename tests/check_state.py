@@ -39,11 +39,12 @@ assert bans == {("ban", P["C"], P["ipC"]): ("transferred", P["clC"]),
                 ("mute", P["B"], P["ipB"]): ("transferred", P["clB"])}, bans   # expired ban not imported
 
 wa = {g: (i, lvl) for i, g, lvl in w.execute("SELECT id, guid, level_id FROM player")}
-assert set(wa) == {"X" * 32, P["clA"], P["clB"], P["clC"]}, wa
+assert set(wa) == {"X" * 32, P["clA"], P["clB"], P["clC"], P["clM"]}, wa      # clM: mute evader
 assert wa[P["clA"]][1] == 3 and wa[P["clB"]][1] == 0, wa                    # level map 3:3
 wb = w.execute("SELECT victim_id, invoker_id, expires, reason FROM ban").fetchall()
 assert wb == [(wa[P["clC"]][0], 1, 2147483647, "N!tmod: aimbot (by Admin)")], wb
-wm = w.execute("SELECT victim_id, invoker_id, type, reason FROM mute").fetchall()
-assert wm == [(wa[P["clB"]][0], 1, 3, "N!tmod: spam (by Admin)")], wm
+wm = sorted(w.execute("SELECT victim_id, invoker_id, type, reason FROM mute").fetchall())
+assert wm == sorted([(wa[P["clB"]][0], 1, 3, "N!tmod: spam (by Admin)"),     # Bravo's own mute
+                     (wa[P["clM"]][0], 1, 3, "N!tmod: spam (by Admin)")]), wm  # copied once to the new etkey
 
 print("state checks ok")

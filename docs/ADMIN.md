@@ -35,7 +35,11 @@ Rules
   is still `active` in the bridge, its IP (if it has one, `nml_ipBans 1`) still refuses that player; once the ban has moved
   to WolfAdmin, the module no longer checks its IP, and WolfAdmin bans by `cl_guid` only.
 - **Mutes** of a linked account are written into WolfAdmin's `mute` table (chat and voice) with the same expiry;
-  `!unmute` lifts them. Mutes of unlinked players cannot be applied (WolfAdmin needs a `cl_guid`).
+  `!unmute` lifts them.
+- A player presenting a muted account's `nm_link` from a **different** `cl_guid` (mute evasion with a new etkey) gets the
+  mute too: it is copied into WolfAdmin for their `cl_guid`, once while WolfAdmin holds a running mute for them; the
+  account's own player still gets it as well (2.0.3). A player who is not linked and sends no muted account's `nm_link`
+  is not muted: mutes are never applied by IP.
 - **Levels** (only with `nml_levels`, e.g. `"1:1,2:2,3:3,4:4,5:5"`): when a link is applied, the player's WolfAdmin level is
   raised to the mapped level, if that level exists in WolfAdmin. It never lowers a level and is done once per link.
   Turning `nml_levels` on later does not touch links already applied. To apply it to one of them, set that link's status
@@ -75,7 +79,9 @@ that has not been carried over yet; lifted bans stay lifted.
 so the module stops refusing others holding that nkey). If it shows `active`, `nml_lift <n_guid|ip>` is enough.
 
 **Unmute someone.** Use WolfAdmin's `!unmute` (and `nml_lift <n_guid>`). WolfAdmin keeps the mute of a connected player in
-memory: if you end the mute in `wolfadmin.db` by hand instead, the player stays muted until they reconnect.
+memory: if you end the mute in `wolfadmin.db` by hand instead, the player stays muted until they reconnect. For a mute
+copied to a new etkey, `!unmute` alone is undone on that player's next connect while the N!tmod mute still runs in the
+bridge: also use `nml_lift <n_guid>`.
 
 ## The Python tool (`nitmod_link.py`)
 

@@ -41,6 +41,9 @@ if phase == "1" then
 	assert(connect(3, ui(P.clIp, P.ipBan), 1) ~= nil)
 	-- someone else presenting Charlie's banned nkey: not linked (taken), refused
 	assert(connect(4, ui(P.clE, "203.0.113.50", P.hC), 1) ~= nil)
+	-- a new etkey presenting Bravo's muted nkey: let in, the mute is copied to WolfAdmin; reconnecting adds no second copy
+	assert(connect(8, ui(P.clM, "203.0.113.70", P.hB), 1) == nil)
+	assert(connect(8, ui(P.clM, "203.0.113.70", P.hB), 1) == nil)
 	-- Delta from another IP: link waits for an admin, no XP yet
 	assert(connect(5, ui(P.clD, "203.0.113.60", P.hD), 1) == nil)
 	-- injection attempts: ignored, no refusal, no error
@@ -69,6 +72,8 @@ else
 	assert(connect(5, ui(P.clD, "203.0.113.60", P.hD), 1) == nil)
 	-- Alpha again: XP was applied once, nothing new
 	assert(connect(0, ui(P.clA, P.ipA, P.hA), 1) == nil)
+	-- the mute evader again: still muted in WolfAdmin, no second copy
+	assert(connect(8, ui(P.clM, "203.0.113.70", P.hB), 1) == nil)
 	console("nml_importnow force")
 	console("nml_status")
 end

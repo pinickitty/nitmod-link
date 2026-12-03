@@ -17,7 +17,8 @@ What it does
       - N!tmod bans and mutes of a linked player are moved into WolfAdmin's database, where
         !unban and !unmute work on them; the player is refused at once when banned.
         A player who is not linked but whose IP or nm_link matches a running N!tmod ban is
-        refused by this module (nml_ipBans).
+        refused by this module (nml_ipBans). A player presenting the nm_link of a muted account
+        linked to someone else gets that mute in WolfAdmin too.
       - optional (nml_levels): the player's N!tmod admin level is mapped to a WolfAdmin
         level, once per link, and only ever raises the WolfAdmin level.
 
@@ -44,7 +45,7 @@ Server console
 ]]
 
 local MODNAME = "nitmod_link"
-local VERSION = "2.0.2"
+local VERSION = "2.0.3"
 local NSKILLS = 7
 local LINK_SALT = "eGmod-nitmod-link:"
 local FOREVER = 2147483647          -- WolfAdmin has no permanent ban: expire at the end of int32 time
@@ -768,6 +769,33 @@ local function mark(bridge, b, state, cl_guid)
 		sql_str(b.ip), sql_str(b.made)))
 end
 
+-- does WolfAdmin already hold a running mute for this cl_guid?
+local function wa_muted(wa, cl_guid)
+	return #rows(wa, string.format("SELECT m.id AS id FROM mute m JOIN player p ON p.id = m.victim_id "
+		.. "WHERE p.guid = %s AND m.expires > %d", sql_str(cl_guid), os.time())) > 0
+end
+
+-- mute evasion: a player presenting the nkey of a muted account that is not linked to them (a new etkey)
+-- gets the mute too. The bridge row stays as it is, so the account's own player still gets it as well.
+local function copy_mute(bridge, wa, cl_guid, ip, claimed, is_linked)
+	local others = {}
+	for _, u in ipairs(claimed) do
+		if not is_linked[u.n_guid] then
+			others[#others + 1] = u.n_guid
+		end
+	end
+	if #others == 0 or wa_muted(wa, cl_guid) then
+		return
+	end
+	for _, state in ipairs({ "active", "transferred" }) do
+		for _, b in ipairs(running(bridge, others, nil, "mute", state)) do
+			transfer(wa, b, cl_guid, ip)
+			log(string.format("%s: holds the nkey of %s, muted on N!tmod: mute copied to WolfAdmin", cl_guid, b.n_guid))
+			return
+		end
+	end
+end
+
 -- bans and mutes: returns a refusal text when the player must not join
 local function sanctions(bridge, wa, cl_guid, ip, claimed)
 	if cvar("nml_bans", "1") == "0" then
@@ -818,6 +846,9 @@ local function sanctions(bridge, wa, cl_guid, ip, claimed)
 			mark(bridge, b, "transferred", cl_guid)
 			log(string.format("%s: N!tmod mute of %s moved to WolfAdmin", cl_guid, b.n_guid))
 		end
+	end
+	if wa then
+		copy_mute(bridge, wa, cl_guid, ip, claimed, is_linked)
 	end
 	return refuse
 end
@@ -917,7 +948,7 @@ function commands.nml_status()
 			count(string.format("SELECT count(*) AS c FROM nitmod_bans WHERE state = 'active' AND (expires = 0 OR expires > %d)", os.time())),
 			count("SELECT count(*) AS c FROM nitmod_bans WHERE state = 'transferred'"),
 			count("SELECT count(*) AS c FROM nitmod_bans WHERE state = 'lifted'")))
-		for _, r in ipairs(rows(bridge, "SELECT path, imported, users, bans, mutes FROM import_log ORDER BY imported")) do
+		for _, r in ipairs(rows(bridge, "SELECT path, imported, users, bans, mutes FROM import_log ORDER BY imported, path")) do
 			say(string.format("  imported %s at %s: %s users, %s bans, %s mutes", r.path, r.imported,
 				tostring(r.users), tostring(r.bans), tostring(r.mutes)))
 		end

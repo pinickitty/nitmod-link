@@ -102,7 +102,7 @@ One SQLite file in the mod folder (`nitmod_import.sqlite`), shared by the Lua mo
 ## Limits and known gaps
 
 - WolfAdmin has no permanent ban; permanent N!tmod bans expire in 2038.
-- Mutes cannot be applied to players who are not linked.
+- Mutes are applied only to the linked player and (2.0.3) to anyone presenting that account's `nm_link` from another `cl_guid`; never by IP.
 - N!tmod `mac` bans are not used (ET:Legacy does not send a MAC).
 - Medals are not carried over (N!tmod stores none).
 - `nitmod_link.lua`'s import needs Lua 5.3+ (for SHA-1 with integer bit operations); linking works on older Lua too.

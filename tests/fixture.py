@@ -62,7 +62,7 @@ def main(home, wa_sql):
         "A": make_nguid("TESTALPHA"), "B": make_nguid("TESTBRAVO"), "C": make_nguid("TESTCHARLIE"),
         "D": make_nguid("TESTDELTA"),
         "ipA": "192.0.2.10", "ipB": "192.0.2.20", "ipC": "192.0.2.30", "ipD": "192.0.2.40", "ipBan": "198.51.100.77",
-        "clA": "A1" * 16, "clB": "B2" * 16, "clC": "C3" * 16, "clD": "D4" * 16, "clE": "E5" * 16,
+        "clA": "A1" * 16, "clB": "B2" * 16, "clC": "C3" * 16, "clD": "D4" * 16, "clE": "E5" * 16, "clM": "C8" * 16,
         "clIp": "F6" * 16,
     }
     s1 = sqlite3.connect(os.path.join(home, "srv1/nitmod/NITMOD_DB.sqlite"))
