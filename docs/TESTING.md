@@ -88,6 +88,9 @@ then lifted the change and restored the snapshot from the backup.
 | level undone | WolfAdmin level back to 0, bridge level 0, snapshot restored, `nml_levels ""` | player back to Guest after reconnecting |
 | IP ban | 1-hour ban row with no N!tmod guid on the player's last IP, `nml_importnow force` | `nml_banlist` shows it `active` with no n_guid; the (linked) player is refused by nitmod_link with the carried-over ban message; logged "refused: N!tmod ban (n_guid , ip ...)"; bridge row stays `active` with no `cl_guid`; nothing written to WolfAdmin |
 | IP ban lifted | `nml_lift <ip>`, snapshot restored | bridge row `lifted`; player can join at once (no WolfAdmin copy, no reconnect needed) |
+| ban evasion | 1-hour ban row with the player's N!tmod guid and **no IP**, `nml_importnow force`; player connects with the main etkey, then quits, swaps in a second etkey (new `cl_guid`, unknown to the server) and connects again with `nm_link` set (`setu nm_link <hash>`) | main etkey: refused, ban moved to WolfAdmin for that `cl_guid`. Second etkey: WolfAdmin lets the unknown `cl_guid` through; nitmod_link logs "claims n_guid ..., already linked to ...: ignored" and "refused: holds the nkey of ..., banned on ..." and refuses it with the carried-over ban message; the existing link is unchanged |
+| ban evasion without `nm_link` | the same second etkey connecting without `nm_link` (the setting had not survived a game restart) | let in: it presents no N!tmod account and the ban has no IP (see the limits in [ADMIN.md](ADMIN.md)); WolfAdmin added it as a new Guest |
+| ban evasion undone | `nml_lift <n_guid>`, WolfAdmin ban set to expire now, snapshot restored, main etkey back | no bans running |
 
 Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
 engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
@@ -97,7 +100,6 @@ deploy, `nml_importnow force` and `nml_banlist` worked from the server console.
 ### Not tested yet
 
 - Bans, mutes and admin levels from a real N!tmod moderation history (the live tests used rows added to a snapshot copy).
-- Ban evasion (a banned account's `nm_link` presented from another `cl_guid`) on a live server (scenario tests only).
 - An IP ban against an unlinked player on a live server (the live IP ban test used a linked player; the scenario tests
   cover the unlinked case).
 - Harvest with real players online on a N!tmod server (only bots were online).

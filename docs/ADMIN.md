@@ -31,6 +31,9 @@ Rules
   account. Nothing is written into WolfAdmin then: the ban stays `active` in the bridge and refuses every connect until it
   expires or `nml_lift <ip|n_guid>` lifts it.
 - Anyone presenting a banned account's `nm_link` from a **different** `cl_guid` is refused (ban evasion with a new etkey).
+  Limits: a new etkey that sends **no** `nm_link` presents no N!tmod account, so nothing links it to the ban. While the ban
+  is still `active` in the bridge, its IP (if it has one, `nml_ipBans 1`) still refuses that player; once the ban has moved
+  to WolfAdmin, the module no longer checks its IP, and WolfAdmin bans by `cl_guid` only.
 - **Mutes** of a linked account are written into WolfAdmin's `mute` table (chat and voice) with the same expiry;
   `!unmute` lifts them. Mutes of unlinked players cannot be applied (WolfAdmin needs a `cl_guid`).
 - **Levels** (only with `nml_levels`, e.g. `"1:1,2:2,3:3,4:4,5:5"`): when a link is applied, the player's WolfAdmin level is

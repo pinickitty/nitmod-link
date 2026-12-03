@@ -55,7 +55,7 @@ Players run `client/set_nmlink.ps1` (Windows) or `client/set_nmlink.sh` (Linux/m
 
 ## Status
 
-Working on a test server with the eGmod qagame and a real ET:Legacy 2.86.2 client: link by IP match, XP carried over and kept, WolfAdmin adding players, and (2.0.2) a N!tmod ban, mute and admin level each carried into WolfAdmin and enforced there, and a N!tmod IP ban enforced by the module. The bans, mute and level were test rows added to a snapshot copy of a N!tmod database. See [docs/TESTING.md](docs/TESTING.md).
+Working on a test server with the eGmod qagame and a real ET:Legacy 2.86.2 client: link by IP match, XP carried over and kept, WolfAdmin adding players, and (2.0.2) a N!tmod ban, mute and admin level each carried into WolfAdmin and enforced there, a N!tmod IP ban enforced by the module, and a banned player returning with a new etkey refused. The bans, mute and level were test rows added to a snapshot copy of a N!tmod database. See [docs/TESTING.md](docs/TESTING.md).
 
 ## Licence
 
