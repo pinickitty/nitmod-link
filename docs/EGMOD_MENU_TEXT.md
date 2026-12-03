@@ -3,10 +3,13 @@
 **Build checked:** `eGmod_2.86-dirty.pk3` (sha256 `fc5ed2c9efec9e4f…`), served by a server with the matching `qagame.mp.x86_64.so` (sha256 `a979d1c4a953b607…`).
 **Found on:** 2026-12-03, on a test server running with `fs_game legacy_eg`, joined from an ET:Legacy 2.86.2 Windows client.
 **Updated:** 2026-12-03, adding issue 2; later the same day, adding what the workaround for issue 2 was checked against
-live (the build on the test server was unchanged).
+live (the build on the test server was unchanged); then adding a summary of the day's testing.
 
 1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
 2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
+
+Also: [Summary of the testing on eGmod, 2026-12-03](#summary-of-the-testing-on-egmod-2026-12-03) (what else was exercised, all
+working apart from the two issues).
 
 ---
 
@@ -163,3 +166,51 @@ eGmod on our test server (same build as above, live tests with a real ET:Legacy 
 
 All of these go through the "find one" queries that fail without the wrapper. A fix in eGmod would make the wrapper
 unnecessary and also fix any other Lua module that uses luasql.
+
+---
+
+# Summary of the testing on eGmod, 2026-12-03
+
+For context: why we were on eGmod, and what besides the two issues above was exercised. Apart from those two, eGmod
+behaved like stock ET:Legacy 2.86.2 in everything we touched.
+
+## Setup
+
+- ET:Legacy 2.86.2 dedicated server (Linux x86_64) with the eGmod build named at the top, `fs_game legacy_eg`,
+  `db_mode 2` (`etl.db` on disk), `g_xpSave 1`.
+- Two server Lua modules, loaded in this order by `lua_modules`:
+  - **nitmod_link** (versions 2.0.1 to 2.0.3 over the day): our module that carries players' XP, bans, mutes and admin
+    levels over from N!tmod servers into ET:Legacy's `etl.db` and WolfAdmin;
+  - **WolfAdmin 1.2.1**, with the luasql wrapper described under issue 2.
+- Client: stock ET:Legacy 2.86.2 for Windows, one real player, with a second etkey for the tests that need a new player.
+- Bans, mutes and levels were test rows added to a copy of a N!tmod database on the server, each lifted and undone after
+  its test.
+
+## What was tested live
+
+| test | result |
+|---|---|
+| XP carried over on a player's first connect | written to `etl.db` in `et_ClientConnect`, in force on that same connect, still correct after the player left |
+| ban, moved into WolfAdmin | first connect refused by nitmod_link with its own message; the next connect refused by WolfAdmin itself |
+| mute, moved into WolfAdmin | player muted in game (chat and voice) |
+| admin level, moved into WolfAdmin | player became Admin on that connect; admin commands worked; set back to Guest after reconnecting |
+| IP ban, linked and unlinked player | refused by nitmod_link; for the unlinked player WolfAdmin added no player (it never saw the refused connect) |
+| ban evasion: banned player with a new etkey | refused by nitmod_link although WolfAdmin let the new `cl_guid` through |
+| mute evasion: muted player with a new etkey | not muted in 2.0.2 (a gap in our module); muted after our 2.0.3 fix |
+| IP-only mute | not applied, as our module is designed |
+
+All passed as expected for the module version in use. The only problems found that lie in eGmod are the two issues
+above; the menu keys were seen on the first join.
+
+## eGmod / ET:Legacy behaviour these tests relied on (all as in stock ET:Legacy)
+
+- `et_ClientConnect`: returning a string refuses the client with that text, and later Lua modules are not called for
+  that connect (WolfAdmin added no player for a refused connect). It runs before the XP is loaded, so XP written into
+  `etl.db` there is in force on the same connect.
+- `et_InitGame` on a map change reloads both modules (as in stock, `lua_restart` alone does not call it).
+- Custom userinfo keys set by the client with `setu` (ours is `nm_link`) arrive in `et.trap_GetUserinfo()`.
+- `et_ConsoleCommand` receives server console commands. A command with the same name as a cvar never reaches Lua: the
+  engine shows or sets the cvar instead. This is stock behaviour; it caught us out once, and our command names were
+  changed (2.0.2).
+- `luasql.sqlite3`: correct apart from issue 2; with the wrapper, WolfAdmin's reads and writes behaved correctly in every
+  test.
