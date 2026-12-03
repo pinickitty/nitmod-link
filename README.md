@@ -44,7 +44,7 @@ Players run `client/set_nmlink.ps1` (Windows) or `client/set_nmlink.sh` (Linux/m
 - [docs/PLAYERS.md](docs/PLAYERS.md): what players do and see
 - [docs/METHODOLOGY.md](docs/METHODOLOGY.md): how the formats were worked out, design, tools used, security
 - [docs/TESTING.md](docs/TESTING.md): how to run the tests, what was tested, results
-- [docs/EGMOD_MENU_TEXT.md](docs/EGMOD_MENU_TEXT.md): note for the eGmod developer about menus showing `MSGID_…` keys (an eGmod issue, not part of this package)
+- [docs/EGMOD_MENU_TEXT.md](docs/EGMOD_MENU_TEXT.md): note for the eGmod developer: menus showing `MSGID_…` keys, and eGmod's luasql returning a row of NULLs for empty results (the reason for `luasql_compat.lua`); both eGmod issues, not part of this package
 
 ## Requirements
 

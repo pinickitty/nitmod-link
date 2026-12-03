@@ -1,7 +1,15 @@
-# eGmod: in-game menus show raw MSGID keys when the mod folder is not `legacy`
+# Notes for the eGmod developer: two issues
 
 **Build checked:** `eGmod_2.86-dirty.pk3` (sha256 `fc5ed2c9efec9e4f…`), served by a server with the matching `qagame.mp.x86_64.so`.
 **Found on:** 2026-12-03, on a test server running with `fs_game legacy_eg`, joined from an ET:Legacy 2.86.2 Windows client.
+**Updated:** 2026-12-03, adding issue 2.
+
+1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
+2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
+
+---
+
+# 1. In-game menus show raw MSGID keys when the mod folder is not `legacy`
 
 ## What players see
 
@@ -81,3 +89,68 @@ Make the same change in both the `MODLIB` and engine branches if eGmod also ship
 ## Workaround (not recommended)
 
 Running the server as `fs_game legacy` hides the problem. But then eGmod's pk3 shares a folder with players' stock ET:Legacy files (`legacy_v2.86.2.pk3`, `legacy/` configs and `etl.db` paths), which is likely to cause other conflicts.
+
+---
+
+# 2. luasql returns a row of NULLs for a query that finds nothing
+
+## What server admins see
+
+Lua modules that use `luasql.sqlite3` behave as if a lookup found a row when it found none. WolfAdmin 1.2.1 is the
+best-known case: a player it has never seen is never added to its database, and the connect fails in its ban check:
+
+```
+db/sqlite3.lua: attempt to concatenate a nil value
+```
+
+`getPlayer()` gets a "row" for the unknown player, so WolfAdmin skips adding them, and then calls
+`getBanByPlayer(player["id"])` with a nil id. `getBanByPlayer()`, `getMuteByPlayer()`, `getLevel()` and every other
+"find one" query are affected the same way.
+
+## Why
+
+With stock ET:Legacy's luasql (the one in ET:Legacy's `libs/`), the first `cur:fetch()` of a query that matches nothing
+returns `nil`. eGmod's qagame ships a different luasql build: its `execute()` already steps the first row, and the first
+`fetch()` then returns a row even when that step found none. Every column of that row is NULL, so:
+
+- `cur:fetch({}, "a")` returns an **empty table** `{}` instead of `nil` (Lua code tests `if row then`, which is true);
+- `cur:fetch()` returns `nil` values, so code that only reads the first value happens to work.
+
+How we found it:
+- a live join on the test server: our own module (nitmod_link 1.0.0) logged "already linked to nil" for a lookup that
+  should have found nothing;
+- disassembly of `cur_fetch` in eGmod's `qagame.mp.x86_64.so` (the build above);
+- a stand-in luasql with the same behaviour reproduces both that log line and WolfAdmin's failure exactly; stock luasql
+  shows neither.
+
+## Suggested fix (in eGmod's luasql)
+
+Keep the result of the `sqlite3_step()` that `execute()` does. If it was `SQLITE_DONE` (no row; `sqlite3_data_count(stmt)`
+is then 0), the first `fetch()` must return `nil`, not a row of NULLs. That matches stock luasql and the luasql documentation: fetch returns nil when there are no
+more rows.
+
+## How to check the fix
+
+```lua
+local luasql = require "luasql.sqlite3"
+local env = luasql.sqlite3()
+local con = env:connect(":memory:")
+con:execute("CREATE TABLE t (id INTEGER NOT NULL)")
+local cur = con:execute("SELECT id FROM t WHERE id = 1")
+print(cur:fetch({}, "a"))   -- must print: nil
+```
+
+Run it from a server Lua module (for example in `et_InitGame`). With the current build it prints a table.
+
+## Workaround we use meanwhile
+
+A small wrapper, `luascripts/wolfadmin/db/luasql_compat.lua`, turns an empty row back into `nil`. It's loaded by changing
+one line in WolfAdmin's `db/sqlite3.lua`:
+
+```lua
+local luasql = wolfa_requireModule("db.luasql_compat")   -- was: local luasql = require "luasql.sqlite3"
+```
+
+It's safe because every WolfAdmin table has a NOT NULL `id`, so a real row is never empty. With it, WolfAdmin works on
+eGmod on our test server: it adds new players, and the bans, mutes and levels our module carries over are enforced.
+A fix in eGmod would make the wrapper unnecessary and also fix any other Lua module that uses luasql.

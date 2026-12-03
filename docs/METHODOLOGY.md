@@ -26,7 +26,7 @@ player's machine, and the only moment both reach one server is when that player 
 | ET:Legacy XP storage | `src/db/db_sqlite3.c` (`xpsave_users` schema), `src/game/g_xpsave.c` | `skills`/`medals` = 7 little-endian int32 (`SK_NUM_SKILLS`); written blobs read back by the same layout |
 | when to write XP | `src/game/g_client.c` `ClientConnect`: `G_LuaHook_ClientConnect` runs before `G_XPSave_Load` (first connect, `g_xpSave`, objective/campaign) | live: XP written in `et_ClientConnect` was there on the same connect and survived the disconnect |
 | Lua hook rules | `src/game/g_lua.c`: the first module that returns a string from `et_ClientConnect` refuses the client and later modules are not called; a Lua error is logged and the next module runs; `et_ConsoleCommand` returning 1 claims a command | scenario tests with a mock `et` API |
-| eGmod's luasql behaviour | live join (the 1.0.0 module logged "already linked to nil") and disassembly of `cur_fetch` in eGmod's qagame | a test luasql wrapper with the same behaviour reproduces the live log exactly |
+| eGmod's luasql behaviour | live join (the 1.0.0 module logged "already linked to nil") and disassembly of `cur_fetch` in eGmod's qagame | a test luasql wrapper with the same behaviour reproduces the live log exactly; reported to the eGmod developer in [EGMOD_MENU_TEXT.md](EGMOD_MENU_TEXT.md) (issue 2) |
 | WolfAdmin data model | WolfAdmin 1.2.1 source: `database/new/sqlite.sql`, `db/sqlite3.lua`, `admin/admin.lua`, `players/players.lua` | WolfAdmin's real `db/sqlite3.lua` run in the tests |
 | eGmod menus showing `MSGID_…` | `src/qcommon/i18n.c` `I18N_RefreshLanguage` | see [EGMOD_MENU_TEXT.md](EGMOD_MENU_TEXT.md) |
 
