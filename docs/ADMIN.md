@@ -33,6 +33,9 @@ Rules
   `!unmute` lifts them. Mutes of unlinked players cannot be applied (WolfAdmin needs a `cl_guid`).
 - **Levels** (only with `nml_levels`, e.g. `"1:1,2:2,3:3,4:4,5:5"`): when a link is applied, the player's WolfAdmin level is
   raised to the mapped level, if that level exists in WolfAdmin. It never lowers a level and is done once per link.
+  Turning `nml_levels` on later does not touch links already applied. To apply it to one of them, set that link's status
+  back to `approved` in the bridge (`guid_link`); the next connect then applies the level, and the XP again, which is
+  harmless with `nml_merge max` (the default) but adds the XP a second time with `add`.
 - Imported bans and mutes are issued by WolfAdmin's console player (id 1); the reason reads `N!tmod: <reason> (by <issuer>)`.
 - A banned player's XP waits (link stays approved) and is applied on the first connect that is not refused.
 
@@ -65,6 +68,9 @@ that has not been carried over yet; lifted bans stay lifted.
 
 **Unban someone.** If `nml_banlist` shows the ban as `transferred -> <cl_guid>`, use WolfAdmin's `!unban` (and `nml_lift <n_guid>`
 so the module stops refusing others holding that nkey). If it shows `active`, `nml_lift <n_guid|ip>` is enough.
+
+**Unmute someone.** Use WolfAdmin's `!unmute` (and `nml_lift <n_guid>`). WolfAdmin keeps the mute of a connected player in
+memory: if you end the mute in `wolfadmin.db` by hand instead, the player stays muted until they reconnect.
 
 ## The Python tool (`nitmod_link.py`)
 

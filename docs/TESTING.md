@@ -71,10 +71,31 @@ ET:Legacy 2.86.2 dedicated server, eGmod qagame and pk3, mod folder `legacy_eg`,
 - Real join with `nm_link`: link by IP match, XP written (`etl.db` row correct), still correct after the player left;
   WolfAdmin counted the second visit.
 
+### Live tests of bans, mutes and levels (2.0.2, 2026-12-03)
+
+Same test server and client, nitmod_link 2.0.1/2.0.2 with WolfAdmin 1.2.1 + `luasql_compat.lua`, one real player whose
+N!tmod account was already linked. The live N!tmod databases hold no bans, mutes or admin levels for that player, so each
+test changed the server's **snapshot copy** of a N!tmod database (backup first), re-imported it, had the player reconnect,
+then lifted the change and restored the snapshot from the backup.
+
+| test | set up | result |
+|---|---|---|
+| ban | 1-hour ban row in the snapshot's `bans`, re-imported | 1st connect refused by nitmod_link ("You are banned (N!tmod ban carried over)", reason, expiry); bridge row `transferred` to the player's `cl_guid`; WolfAdmin `ban` row with the same expiry to the second and reason `N!tmod: <reason> (by <issuer>)`; 2nd connect refused by WolfAdmin itself |
+| ban lifted | `nml_lift <n_guid>`, WolfAdmin ban set to expire now | player joins again; `nml_importnow force` did not bring the ban back |
+| mute | 1-hour mute row in the snapshot's `mutes`, imported with `nml_importnow force` | player joins; "N!tmod mute ... moved to WolfAdmin" logged; WolfAdmin `mute` row type 3 (chat and voice), same expiry; player muted in game |
+| mute lifted | `nml_lift <n_guid>`, WolfAdmin mute set to expire now | player still muted while connected (WolfAdmin keeps the mute in memory), unmuted after reconnecting |
+| level | N!tmod level 3 in the snapshot's `users`, `nml_importnow force`, `set nml_levels "1:1,2:2,3:3,4:4,5:5"`, link set back to `approved` | "WolfAdmin level 0 -> 3 (N!tmod level map)" logged; WolfAdmin player level 3 (Admin), admin commands available in game; XP applied again with merge `max`, which never lowers a skill; link `applied` again |
+| level undone | WolfAdmin level back to 0, bridge level 0, snapshot restored, `nml_levels ""` | player back to Guest after reconnecting |
+
+Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
+engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
+They are now `nml_importnow` and `nml_banlist`, and `test_module.lua` fails on any command named like a cvar. After the
+deploy, `nml_importnow force` and `nml_banlist` worked from the server console.
+
 ### Not tested yet
 
-- Bans, mutes and the level map against real N!tmod data on a live server (the live databases had none); covered by the
-  scenario tests only.
+- Bans, mutes and admin levels from a real N!tmod moderation history (the live tests used rows added to a snapshot copy).
+- An unlinked player refused by IP ban, and ban evasion with another `cl_guid`, on a live server (scenario tests only).
 - Harvest with real players online on a N!tmod server (only bots were online).
 - Lua builds other than 5.4 (the import needs 5.3+).
 - WolfAdmin with MySQL (`luasql_compat.lua` only wraps the SQLite driver).
