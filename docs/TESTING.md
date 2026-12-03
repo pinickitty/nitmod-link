@@ -99,6 +99,8 @@ then lifted the change and restored the snapshot from the backup.
 | mute, unlinked player, lifted | `nml_lift <n_guid>`, the second etkey's WolfAdmin player deleted, snapshot restored, main etkey back | no mutes running |
 | mute, unlinked player (2.0.3) | the same mute row, `nml_importnow force`, module 2.0.3; the second etkey connects without `nm_link`, then with it | without `nm_link`: not muted (expected). With it: muted in game; logged "claims n_guid ..., already linked to ...: ignored" and "holds the nkey of ..., muted on N!tmod: mute copied to WolfAdmin"; WolfAdmin `mute` row type 3 for the new `cl_guid` with the N!tmod expiry; bridge row stays `active` (the account's own player would still get it) |
 | mute, unlinked player (2.0.3), lifted | `nml_lift <n_guid>`, the second etkey's WolfAdmin player deleted with its alias and test mute, snapshot restored, main etkey back | no mutes running |
+| IP mute, unlinked player (2.0.3) | 1-hour mute row with no N!tmod guid on the player's last IP, `nml_importnow force`; the second etkey connects without `nm_link` | not muted, as designed (mutes are never applied by IP); no module log line for that player; bridge row stays `active` with no `cl_guid`; nothing in WolfAdmin |
+| IP mute, unlinked player, lifted | `nml_lift <ip>`, the second etkey's WolfAdmin player deleted with its alias, snapshot restored, main etkey back | no mutes running |
 
 Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
 engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
