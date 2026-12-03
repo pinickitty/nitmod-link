@@ -16,9 +16,10 @@ What it does
         very connect.
       - N!tmod bans and mutes of a linked player are moved into WolfAdmin's database, where
         !unban and !unmute work on them; the player is refused at once when banned.
-        A player who is not linked but whose IP or nm_link matches a running N!tmod ban is
-        refused by this module (nml_ipBans). A player presenting the nm_link of a muted account
-        linked to someone else gets that mute in WolfAdmin too.
+        A player whose IP has a running N!tmod ban of another account (nml_ipBans), or who is not
+        linked and presents the nm_link of a banned account, is refused by this module. A player
+        presenting the nm_link of a muted account linked to someone else gets that mute in WolfAdmin
+        too.
       - optional (nml_levels): the player's N!tmod admin level is mapped to a WolfAdmin
         level, once per link, and only ever raises the WolfAdmin level.
 
@@ -36,7 +37,7 @@ Cvars (all optional)
   nml_merge        max (default) | add | replace | skip  - when etl.db already has XP
   nml_wolfadmin    WolfAdmin database in the mod folder (wolfadmin.db); "" = no WolfAdmin
   nml_bans         1 (default): carry bans and mutes over; 0: ignore them
-  nml_ipBans       1 (default): refuse unlinked players whose IP has a running N!tmod ban
+  nml_ipBans       1 (default): refuse players whose IP has a running N!tmod ban of another account or of none
   nml_levels       N!tmod level -> WolfAdmin level, e.g. "1:1,2:2,3:3,4:4,5:5"; "" (default) = off
 
 Server console

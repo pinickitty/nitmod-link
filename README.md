@@ -9,7 +9,18 @@ Carries players from **N!tmod** servers (2.3.5 and nitmod_custom) over to an **E
 N!tmod knows players by `n_guid` (from `nitmod/nkey.dat`); ET:Legacy knows them by `cl_guid` (from `etmain/etkey`).
 The two keys only meet on the player's own PC, so each player is **linked** once (`n_guid → cl_guid`), and everything moves along that link.
 
-Version **2.0.1** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
+Version **2.0.3** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+## Download (server admins)
+
+Get the zips from the [Releases](https://github.com/pinickitty/nitmod-link/releases) page:
+
+- **`nitmod_link-<version>-with-wolfadmin.zip`**: for a server with **no WolfAdmin yet**. WolfAdmin 1.2.1, already fixed
+  for eGmod, with nitmod_link added: a complete `legacy_eg/` folder. Follow [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
+- **`nitmod_link-<version>.zip`**: for a server that **already runs WolfAdmin** (or none). nitmod_link and the WolfAdmin
+  fix only; see [docs/INSTALL.md](docs/INSTALL.md).
+
+`tools/build_release.py` builds both from this repository and the WolfAdmin release.
 
 ## What is in the package
 
@@ -22,9 +33,12 @@ Version **2.0.1** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
 | `nitmod_link.py` | anywhere with Python 3.8+ | optional admin tool: build the bridge from copied databases, harvest links over rcon, inspect, bulk apply |
 | `client/set_nmlink.ps1`, `client/set_nmlink.sh` | player's PC | puts the player's link hash into `autoexec.cfg` |
 | `tests/` | Linux / WSL | the full test suite (synthetic data only) |
+| `tools/build_release.py` | anywhere with Python 3.8+ | builds the two release zips |
 | `docs/` | | how it works and how to use it |
 
-## Quick start (server)
+## Quick start (server, from the repository)
+
+First-time setup with WolfAdmin: use the release zip and [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
 
 ```sh
 # 1. install (WolfAdmin release optional, but needed for bans/mutes/levels)
@@ -39,7 +53,8 @@ Players run `client/set_nmlink.ps1` (Windows) or `client/set_nmlink.sh` (Linux/m
 
 ## Documentation
 
-- [docs/INSTALL.md](docs/INSTALL.md): server installation step by step, WolfAdmin fix, config, upgrade, rollback
+- [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md): first-time server setup with the release zip: WolfAdmin, nitmod_link, where the N!tmod databases are, making yourself admin
+- [docs/INSTALL.md](docs/INSTALL.md): installing from the repository or onto an existing WolfAdmin, all settings, upgrade, rollback
 - [docs/ADMIN.md](docs/ADMIN.md): rcon commands, the Python tool, everyday workflows
 - [docs/PLAYERS.md](docs/PLAYERS.md): what players do and see
 - [docs/METHODOLOGY.md](docs/METHODOLOGY.md): how the formats were worked out, design, tools used, security
@@ -59,4 +74,8 @@ Working on a test server with the eGmod qagame and a real ET:Legacy 2.86.2 clien
 
 ## Licence
 
-Not chosen yet (private repository). WolfAdmin is GPL-3.0 and is **not** included; `luasql_compat.lua` is a separate file that WolfAdmin loads after a one-line change.
+GNU General Public License v3.0: see [LICENSE.md](LICENSE.md).
+
+The repository does not hold WolfAdmin. The `-with-wolfadmin` release zip contains WolfAdmin 1.2.1 by Timo 'Timothy' Smit
+(GPL-3.0, from <https://mirror.etlegacy.com/wolfadmin/>) with one changed line and one added file, listed in the zip's
+`wolfadmin/CHANGES.txt`, together with WolfAdmin's licence.

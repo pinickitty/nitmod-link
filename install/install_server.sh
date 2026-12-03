@@ -13,10 +13,14 @@ set -e
 MOD=${1:?usage: install_server.sh <mod folder> [wolfadmin release dir]}
 WA=$2
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# the repository keeps the Lua files in luascripts/, the release zip in legacy_eg/luascripts/
+SRC=$ROOT
+[ -f "$SRC/luascripts/nitmod_link/nitmod_link.lua" ] || SRC=$ROOT/legacy_eg
+[ -f "$SRC/luascripts/nitmod_link/nitmod_link.lua" ] || { echo "nitmod_link.lua not found under $ROOT"; exit 1; }
 [ -d "$MOD" ] || { echo "no such folder: $MOD"; exit 1; }
 
 install -d "$MOD/luascripts/nitmod_link"
-install -m 0664 "$ROOT/luascripts/nitmod_link/nitmod_link.lua" "$MOD/luascripts/nitmod_link/nitmod_link.lua"
+install -m 0664 "$SRC/luascripts/nitmod_link/nitmod_link.lua" "$MOD/luascripts/nitmod_link/nitmod_link.lua"
 echo "installed $MOD/luascripts/nitmod_link/nitmod_link.lua"
 
 if [ -n "$WA" ]; then
@@ -37,7 +41,7 @@ fi
 
 DB=$MOD/luascripts/wolfadmin/db
 if [ -f "$DB/sqlite3.lua" ]; then
-  install -m 0664 "$ROOT/luascripts/wolfadmin/db/luasql_compat.lua" "$DB/luasql_compat.lua"
+  install -m 0664 "$SRC/luascripts/wolfadmin/db/luasql_compat.lua" "$DB/luasql_compat.lua"
   if grep -q 'wolfa_requireModule("db.luasql_compat")' "$DB/sqlite3.lua"; then
     echo "WolfAdmin luasql fix already applied"
   else

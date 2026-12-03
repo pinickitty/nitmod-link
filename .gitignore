@@ -7,3 +7,4 @@ tests/.build/
 etkey
 nkey.dat
 nckey.dat
+dist/

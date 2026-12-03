@@ -6,6 +6,11 @@
   checked this way, so a new etkey shook off a N!tmod mute (found in a live test).
 - `nml_status` lists imported files in a fixed order (files imported in the same second could swap places).
 - Tests: a mute evader in the module scenarios (muted, no second copy on reconnect).
+- First release for server admins: two zips (with WolfAdmin 1.2.1 fixed for eGmod, and stand-alone), built by
+  `tools/build_release.py`; `docs/SERVER_SETUP.md`, a first-time setup guide including where the N!tmod databases are
+  and making yourself WolfAdmin's server owner. `install_server.sh` also works from the zip layout.
+- Licence: GPL-3.0.
+- Docs: `nml_ipBans` described correctly (it refuses anyone on a banned IP, not only unlinked players).
 
 ## 2.0.2 (2026-12-03)
 - rcon commands `nml_import` and `nml_bans` renamed `nml_importnow` and `nml_banlist`: a command with the name of a

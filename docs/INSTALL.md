@@ -1,5 +1,8 @@
 # Installing nitmod_link on a game server
 
+Setting up a server for the first time, WolfAdmin included? Follow [SERVER_SETUP.md](SERVER_SETUP.md) with the release
+zip instead. This page is for installing from the repository, or adding nitmod_link to a server that already runs WolfAdmin.
+
 This guide uses `legacy_eg` as the mod folder and `/srv/et/egmod` as the server's home; use your own paths.
 On a typical Linux server `fs_basepath` and `fs_homepath` are the same folder, so the mod folder is `/srv/et/egmod/legacy_eg`.
 
@@ -69,7 +72,7 @@ set nml_import "/srv/et/nitmod1/nitmod/NITMOD_DB.sqlite;/srv/et/nitmod2/nitmod_c
 | `nml_autoApprove` | `ip` | `ip`: link at once when the connecting IP equals N!tmod's last IP for that account, else wait for an admin; `always`; `never` |
 | `nml_merge` | `max` | when `etl.db` already has XP for the player: `max` per skill, `add`, `replace`, `skip` |
 | `nml_bans` | `1` | carry N!tmod bans and mutes over; `0` ignores them |
-| `nml_ipBans` | `1` | refuse unlinked players whose IP has a running N!tmod ban |
+| `nml_ipBans` | `1` | refuse players whose IP has a running N!tmod ban (of another account, or of no account) |
 | `nml_levels` | (empty = off) | N!tmod level → WolfAdmin level, e.g. `"1:1,2:2,3:3,4:4,5:5"`; only raises, only to existing levels |
 | `nml_wolfadmin` | `wolfadmin.db` | WolfAdmin's database in the mod folder; `""` = no WolfAdmin |
 | `nml_bridge` | `nitmod_import.sqlite` | the bridge database in the mod folder |
@@ -90,7 +93,7 @@ Restart the server (a `map` change also reloads the Lua modules; `lua_restart` d
 ```
 Lua 5.4 API: file 'luascripts/nitmod_link/nitmod_link.lua' loaded into Lua VM
 Lua 5.4 API: file 'luascripts/wolfadmin/main.lua' loaded into Lua VM
-nitmod_link: 2.0.1: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
+nitmod_link: 2.0.3: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
 nitmod_link: import .../NITMOD_DB.sqlite: 812 users (14 skipped), 3 running bans, 1 running mutes
 [WolfAdmin] Module 1.2.1 (14 April 2020) loaded successfully. ...
 ```
