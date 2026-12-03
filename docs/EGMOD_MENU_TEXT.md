@@ -3,7 +3,8 @@
 **Build checked:** `eGmod_2.86-dirty.pk3` (sha256 `fc5ed2c9efec9e4f…`), served by a server with the matching `qagame.mp.x86_64.so` (sha256 `a979d1c4a953b607…`).
 **Found on:** 2026-12-03, on a test server running with `fs_game legacy_eg`, joined from an ET:Legacy 2.86.2 Windows client.
 **Updated:** 2026-12-03, adding issue 2; later the same day, adding what the workaround for issue 2 was checked against
-live (the build on the test server was unchanged); then adding a summary of the day's testing.
+live (the build on the test server was unchanged); then adding a summary of the day's testing; then adding where
+the workaround for issue 2 is published (nitmod_link 2.0.3 release).
 
 1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
 2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
@@ -167,6 +168,16 @@ eGmod on our test server (same build as above, live tests with a real ET:Legacy 
 All of these go through the "find one" queries that fail without the wrapper. A fix in eGmod would make the wrapper
 unnecessary and also fix any other Lua module that uses luasql.
 
+The wrapper is published with nitmod_link 2.0.3 (GPL-3.0, https://github.com/pinickitty/nitmod-link/releases/tag/v2.0.3),
+so servers running eGmod with WolfAdmin will carry it until a fixed build is out:
+
+- `nitmod_link-2.0.3-with-wolfadmin.zip` contains WolfAdmin 1.2.1 with the line above already changed and the wrapper
+  added (both listed in the zip's `wolfadmin/CHANGES.txt`);
+- `nitmod_link-2.0.3.zip` adds the wrapper to an existing WolfAdmin and changes the line (`install/install_server.sh`).
+
+On a luasql that already returns `nil` for an empty result (stock ET:Legacy's, checked by our tests) the wrapper
+changes nothing, so it can stay in place after eGmod is fixed.
+
 ---
 
 # Summary of the testing on eGmod, 2026-12-03
@@ -179,8 +190,9 @@ behaved like stock ET:Legacy 2.86.2 in everything we touched.
 - ET:Legacy 2.86.2 dedicated server (Linux x86_64) with the eGmod build named at the top, `fs_game legacy_eg`,
   `db_mode 2` (`etl.db` on disk), `g_xpSave 1`.
 - Two server Lua modules, loaded in this order by `lua_modules`:
-  - **nitmod_link** (versions 2.0.1 to 2.0.3 over the day): our module that carries players' XP, bans, mutes and admin
-    levels over from N!tmod servers into ET:Legacy's `etl.db` and WolfAdmin;
+  - **nitmod_link** (versions 2.0.1 to 2.0.3 over the day; at the end of the day the file from the published 2.0.3
+    release, which loaded cleanly beside WolfAdmin on a map change): our module that carries players' XP, bans, mutes
+    and admin levels over from N!tmod servers into ET:Legacy's `etl.db` and WolfAdmin;
   - **WolfAdmin 1.2.1**, with the luasql wrapper described under issue 2.
 - Client: stock ET:Legacy 2.86.2 for Windows, one real player, with a second etkey for the tests that need a new player.
 - Bans, mutes and levels were test rows added to a copy of a N!tmod database on the server, each lifted and undone after

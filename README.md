@@ -15,9 +15,10 @@ Version **2.0.3** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Get the zips from the [Releases](https://github.com/pinickitty/nitmod-link/releases) page:
 
-- **`nitmod_link-<version>-with-wolfadmin.zip`**: for a server with **no WolfAdmin yet**. WolfAdmin 1.2.1, already fixed
-  for eGmod, with nitmod_link added: a complete `legacy_eg/` folder. Follow [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
-- **`nitmod_link-<version>.zip`**: for a server that **already runs WolfAdmin** (or none). nitmod_link and the WolfAdmin
+- **`nitmod_link-<version>-with-wolfadmin.zip`**: for a server with **no WolfAdmin yet** in its eGmod folder (the copy
+  the ET:Legacy package puts in `legacy/` doesn't count: eGmod never loads it). WolfAdmin 1.2.1, already fixed for
+  eGmod, with nitmod_link added: a complete `legacy_eg/` folder. Follow [docs/SERVER_SETUP.md](docs/SERVER_SETUP.md).
+- **`nitmod_link-<version>.zip`**: for a server that **already runs WolfAdmin** from its eGmod folder (or none). nitmod_link and the WolfAdmin
   fix only; see [docs/INSTALL.md](docs/INSTALL.md).
 
 `tools/build_release.py` builds both from this repository and the WolfAdmin release.

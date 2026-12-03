@@ -23,6 +23,13 @@ The release has two zips with the same nitmod_link files:
 Never copy the with-wolfadmin zip over a server that already has WolfAdmin: it holds a fresh, empty `wolfadmin.db` and
 default `.toml` configs that would replace yours.
 
+**Installed ET:Legacy from its official package?** The ET:Legacy 2.86.2 package comes with WolfAdmin, but puts it in
+the `legacy/` folder (`legacy/luascripts/wolfadmin/`, `legacy/lualibs/`, `legacy/wolfadmin.toml` and the other
+`.toml` files). eGmod runs from its own folder (`legacy_eg`), so that copy is never loaded, and it doesn't have the
+eGmod fix (section 4). For this guide your server has **no WolfAdmin yet**: take the with-wolfadmin zip and leave
+`legacy/` as it is. Only if WolfAdmin already runs from your eGmod folder (its lines appear at start, section 7)
+take the other zip.
+
 ## 2. Check the server
 
 You need:
@@ -93,6 +100,12 @@ from stock ET:Legacy, which makes an unmodified WolfAdmin fail to add new player
 already has the fix: the file `luascripts/wolfadmin/db/luasql_compat.lua`, loaded by one changed line in
 `luascripts/wolfadmin/db/sqlite3.lua`. Nothing for you to do; on a stock ET:Legacy mod the fix changes nothing. Details
 for the eGmod developer: [EGMOD_MENU_TEXT.md](EGMOD_MENU_TEXT.md).
+
+**Country flags (`GeoIP.dat`).** The ET:Legacy package also puts `GeoIP.dat`, the country database behind players'
+flags, in `legacy/`. The game module looks for it only in the mod's own folder and in `etmain`, so under `legacy_eg`
+the log shows `GeoIP: Error opening database GeoIP.dat` and there are no flags. Copy `legacy/GeoIP.dat` into your
+`legacy_eg/` folder (mod or scripts folder, both are searched); after the next start or map change the log shows
+`GeoIP is enabled`. This has nothing to do with WolfAdmin or nitmod_link.
 
 WolfAdmin also offers an optional client pk3 (vote menu and sounds). It is **not** in the zip: it replaces menu files,
 and it has not been tested with eGmod. WolfAdmin works fully without it.
@@ -257,6 +270,7 @@ the limits: [ADMIN.md](ADMIN.md#bans-mutes-and-levels).
 | WolfAdmin: `attempt to concatenate a nil value` when a player connects | the eGmod fix is missing: you used an unmodified WolfAdmin. Use the zip's, or apply the fix ([INSTALL.md](INSTALL.md#doing-it-by-hand)) |
 | `!setlevel` from the console does nothing | the player must be connected, use the slot number from `status`; level 5 must exist (`acl listlevels`) |
 | a player's XP didn't come over | they haven't run `set_nmlink` (or typed the line only in the console, which lasts until they quit); or their link waits for approval: `nml_pending` |
+| `GeoIP: Error opening database GeoIP.dat` | no `GeoIP.dat` in the eGmod folder: copy it from `legacy/` (section 4); only country flags depend on it |
 | in-game menus show `MSGID_...` text | an eGmod issue with mod folders not called `legacy`, not caused by these modules: [EGMOD_MENU_TEXT.md](EGMOD_MENU_TEXT.md) |
 | `nml_import` typed in the console shows a value instead of importing | that is the setting; the command is `nml_importnow` |
 
