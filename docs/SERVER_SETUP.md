@@ -179,7 +179,7 @@ Start the server. Its console or log should show (your numbers will differ):
 ```
 Lua 5.4 API: file 'luascripts/nitmod_link/nitmod_link.lua' loaded into Lua VM
 Lua 5.4 API: file 'luascripts/wolfadmin/main.lua' loaded into Lua VM
-nitmod_link: 2.0.3: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
+nitmod_link: 2.0.4: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
 nitmod_link: import .../legacy_eg/import/server1_nitmod.sqlite: 812 users (14 skipped), 3 running bans, 1 running mutes
 [WolfAdmin] Module 1.2.1 (14 April 2020) loaded successfully. Created by Timo 'Timothy' Smit.
 [WolfAdmin] WolfAdmin running in standalone mode on unix.

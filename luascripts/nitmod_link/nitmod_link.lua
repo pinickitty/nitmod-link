@@ -46,7 +46,7 @@ Server console
 ]]
 
 local MODNAME = "nitmod_link"
-local VERSION = "2.0.3"
+local VERSION = "2.0.4"
 local NSKILLS = 7
 local LINK_SALT = "eGmod-nitmod-link:"
 local FOREVER = 2147483647          -- WolfAdmin has no permanent ban: expire at the end of int32 time

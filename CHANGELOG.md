@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.4 (2026-12-03)
+- Setup guide (`docs/SERVER_SETUP.md`): servers installed from the official ET:Legacy 2.86.2 package have WolfAdmin and
+  `GeoIP.dat` in `legacy/`, which eGmod's folder never uses. Such a server takes the with-wolfadmin zip, and copies
+  `legacy/GeoIP.dat` into `legacy_eg/` for players' country flags (new troubleshooting row for the GeoIP error).
+  The same hint in the README and in both zips' `START_HERE.md`.
+- eGmod developer note: where the luasql workaround is published; the `GeoIP.dat` finding.
+- Module: no change in behaviour (version number only).
+
 ## 2.0.3 (2026-12-03)
 - Mute evasion: a player presenting the `nm_link` of a muted N!tmod account linked to someone else (a new etkey) now gets
   the mute in WolfAdmin too, once while it runs there; the account's own player still gets it. Before, only bans were

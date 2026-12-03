@@ -62,6 +62,7 @@ Where N!tmod keeps the file and how to copy it safely: docs/SERVER_SETUP.md, sec
 START_FULL = """# nitmod_link {v} with WolfAdmin {wv}: start here
 
 For a server that has **no WolfAdmin yet**. Follow **[docs/SERVER_SETUP.md](docs/SERVER_SETUP.md)** step by step.
+The WolfAdmin that the ET:Legacy package puts in `legacy/` doesn't count: eGmod never loads it.
 
 In short: copy the contents of `legacy_eg/` into your server's mod folder (with the server stopped), add the lines from
 `server.cfg.example` to your server config, put copies of your N!tmod databases in `legacy_eg/import/`, start the server,
@@ -83,8 +84,9 @@ Already running WolfAdmin? Don't use this zip (its `wolfadmin.db` and `.toml` fi
 
 START_STANDALONE = """# nitmod_link {v}: start here
 
-For a server that **already runs WolfAdmin**, or that runs no WolfAdmin at all (then nitmod_link carries XP and refuses
-banned players, but can't apply mutes or admin levels).
+For a server that **already runs WolfAdmin** from its eGmod folder, or that runs no WolfAdmin at all (then nitmod_link
+carries XP and refuses banned players, but can't apply mutes or admin levels). The WolfAdmin that the ET:Legacy
+package puts in `legacy/` doesn't count: eGmod never loads it.
 
 Setting up WolfAdmin for the first time? Use `nitmod_link-{v}-with-wolfadmin.zip` and `docs/SERVER_SETUP.md` instead.
 
