@@ -14,6 +14,18 @@ if os.getenv("PHANTOM") == "1" then
 	M.install_phantom()
 end
 
+-- an rcon command named like a cvar never reaches et_ConsoleCommand: the engine sets the cvar instead
+do
+	local f = assert(io.open(module_path, "r"))
+	local src = f:read("a")
+	f:close()
+	local cvars = {}
+	for name in src:gmatch('cvar%("(nml_[%w_]+)"') do cvars[name:lower()] = true end
+	for name in src:gmatch("function commands%.(nml_[%w_]+)") do
+		assert(not cvars[name:lower()], "rcon command " .. name .. " has the name of a cvar")
+	end
+end
+
 dofile(module_path)
 local connect, ui, console = M.connect, M.ui, M.console
 
@@ -38,8 +50,8 @@ if phase == "1" then
 	assert(connect(1, ui(P.clB, P.ipB, P.hB), 0) == nil)
 	console("nml_status")
 	console("nml_pending")
-	console("nml_bans")
-	console("nml_import")
+	console("nml_banlist")
+	console("nml_importnow")
 	console("nml_approve " .. P.D)
 	console("nml_reject " .. P.D)
 	console("nml_link " .. P.D .. " " .. P.clD)      -- replaces the rejected link, approved
@@ -57,7 +69,7 @@ else
 	assert(connect(5, ui(P.clD, "203.0.113.60", P.hD), 1) == nil)
 	-- Alpha again: XP was applied once, nothing new
 	assert(connect(0, ui(P.clA, P.ipA, P.hA), 1) == nil)
-	console("nml_import force")
+	console("nml_importnow force")
 	console("nml_status")
 end
 for _, s in ipairs(M.sent) do print("[sent] " .. s) end

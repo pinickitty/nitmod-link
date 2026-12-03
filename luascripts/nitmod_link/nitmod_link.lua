@@ -5,7 +5,7 @@ What it does
   * One-time import: reads the N!tmod databases named in nml_import (NITMOD_DB.sqlite of
     2.3.5 or nitmod_custom) into the bridge database: users with their XP, level, last IP,
     and the bans and mutes that are still running. Each file is imported once; the bridge
-    remembers it (table import_log). `nml_import force` in the server console reads them again.
+    remembers it (table import_log). `nml_importnow force` in the server console reads them again.
   * On every first connect of a player:
       - links the N!tmod accounts behind the player's nm_link (SHA-1 hashes that the
         set_nmlink helper puts in the userinfo; never the n_guid itself) to the player's
@@ -40,11 +40,11 @@ Cvars (all optional)
 
 Server console
   nml_status | nml_pending | nml_approve <n_guid> | nml_reject <n_guid>
-  nml_link <n_guid> <cl_guid> | nml_bans | nml_lift <n_guid|ip> | nml_import [force]
+  nml_link <n_guid> <cl_guid> | nml_banlist | nml_lift <n_guid|ip> | nml_importnow [force]
 ]]
 
 local MODNAME = "nitmod_link"
-local VERSION = "2.0.1"
+local VERSION = "2.0.2"
 local NSKILLS = 7
 local LINK_SALT = "eGmod-nitmod-link:"
 local FOREVER = 2147483647          -- WolfAdmin has no permanent ban: expire at the end of int32 time
@@ -967,7 +967,7 @@ function commands.nml_link(a)
 	end)
 end
 
-function commands.nml_bans()
+function commands.nml_banlist()
 	bridge_do(function(bridge)
 		local list = rows(bridge, string.format("SELECT kind, n_guid, ip, name, reason, expires, state, cl_guid "
 			.. "FROM nitmod_bans WHERE state != 'lifted' AND (expires = 0 OR expires > %d) ORDER BY kind, name", os.time()))
@@ -996,10 +996,10 @@ function commands.nml_lift(a)
 	end)
 end
 
-function commands.nml_import(a)
+function commands.nml_importnow(a)
 	local n = import_all(a[1] == "force")
 	say(string.format("%d N!tmod database(s) imported (see the log); files imported before are skipped "
-		.. "unless you use: nml_import force", n))
+		.. "unless you use: nml_importnow force", n))
 end
 
 -- --------------------------------------------------------------------------

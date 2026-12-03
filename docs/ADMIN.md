@@ -44,10 +44,10 @@ nml_pending                    links waiting for approval (n_guid -> cl_guid, N!
 nml_approve <n_guid>           approve; the XP is written on the player's next connect
 nml_reject  <n_guid>           reject (the n_guid can then be linked again with nml_link)
 nml_link <n_guid> <cl_guid>    manual link, approved
-nml_bans                       N!tmod bans and mutes still running: in the bridge or moved to WolfAdmin
+nml_banlist                    N!tmod bans and mutes still running: in the bridge or moved to WolfAdmin
 nml_lift <n_guid|ip>           lift them in the bridge; for copies already in WolfAdmin also use !unban / !unmute
-nml_import                     import nml_import files not imported yet
-nml_import force               import all nml_import files again
+nml_importnow                  import nml_import files not imported yet
+nml_importnow force            import all nml_import files again
 ```
 With rcon: `/rcon nml_pending` from a client, or the server console directly.
 
@@ -60,10 +60,10 @@ With rcon: `/rcon nml_pending` from a client, or the server console directly.
 3. "linked to another player": someone else claimed that account first. Check, `nml_reject <n_guid>`, then `nml_link <n_guid> <cl_guid>`.
 
 **A N!tmod server keeps running and gets new players.** Import a fresh copy under a new file name and add it to
-`nml_import` (files already imported are skipped), or run `nml_import force` on the same path. Re-importing only raises XP
+`nml_import` (files already imported are skipped), or run `nml_importnow force` on the same path. Re-importing only raises XP
 that has not been carried over yet; lifted bans stay lifted.
 
-**Unban someone.** If `nml_bans` shows the ban as `transferred -> <cl_guid>`, use WolfAdmin's `!unban` (and `nml_lift <n_guid>`
+**Unban someone.** If `nml_banlist` shows the ban as `transferred -> <cl_guid>`, use WolfAdmin's `!unban` (and `nml_lift <n_guid>`
 so the module stops refusing others holding that nkey). If it shows `active`, `nml_lift <n_guid|ip>` is enough.
 
 ## The Python tool (`nitmod_link.py`)

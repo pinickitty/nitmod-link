@@ -42,11 +42,11 @@ Phase 1 (first map):
 - **Delta** from another IP: pending; `nml_approve`, `nml_reject`, then `nml_link` replaces the rejected link;
 - SQL-injection attempts in `cl_guid`, `ip` and `nm_link`: ignored, no error;
 - map change (`firstTime 0`): nothing happens;
-- `nml_status`, `nml_pending`, `nml_bans`, `nml_import` (skips imported files), usage errors, `nml_lift <ip>`.
+- `nml_status`, `nml_pending`, `nml_banlist`, `nml_importnow` (skips imported files), usage errors, `nml_lift <ip>`.
 
 Phase 2 (module reloaded, first call is `et_ClientConnect` as after `lua_restart`):
 - Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP; Alpha gets nothing new;
-- `nml_import force` re-reads both files without bringing back the lifted ban or re-applying XP.
+- `nml_importnow force` re-reads both files without bringing back the lifted ban or re-applying XP.
 
 `check_state.py` then asserts every link, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute row and level,
 and runs `integrity_check` on all three databases and `foreign_key_check` on WolfAdmin's.

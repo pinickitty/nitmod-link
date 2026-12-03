@@ -81,7 +81,7 @@ Notes
   creates an empty file). The server's user needs read access.
 - **N!tmod databases on other machines:** copy them over (a consistent copy: `sqlite3 NITMOD_DB.sqlite ".backup copy.sqlite"`)
   and list the copies in `nml_import`, or merge them with `nitmod_link.py build` (see [ADMIN.md](ADMIN.md)).
-- Each file in `nml_import` is imported **once**; the bridge's `import_log` remembers it. `nml_import force` reads them again.
+- Each file in `nml_import` is imported **once**; the bridge's `import_log` remembers it. `nml_importnow force` reads them again.
 
 ## 5. Start and check
 

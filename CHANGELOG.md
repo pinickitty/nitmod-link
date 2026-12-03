@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2 (2026-12-03)
+- rcon commands `nml_import` and `nml_bans` renamed `nml_importnow` and `nml_banlist`: a command with the name of a
+  cvar never reaches the module (the engine shows or sets the cvar instead), so `nml_import force` set the cvar
+  `nml_import` to `force`. The test now fails on any command named like a cvar.
+
 ## 2.0.1 (2026-12-03)
 - `nml_link` (rcon) and `nitmod_link.py link` replace a **rejected** link, so "reject, then link to the right player" works.
   Harvest and self-service claims still never override a rejected link.
