@@ -1,0 +1,80 @@
+# Testing
+
+## Running the tests
+
+On Linux or WSL with `bash`, `gcc` and `python3`:
+
+```sh
+tests/run_all.sh <etlegacy source dir> <wolfadmin dir>
+```
+- `<etlegacy source dir>`: an ET:Legacy checkout (tag `v2.86.2` was used) with `libs/` initialised
+  (`git submodule update --init libs`). It provides Lua 5.4, luasql and SQLite (the sources ET:Legacy bundles) and `md5.c`.
+  Nothing is built or changed inside it; everything goes to `tests/.build/`.
+- `<wolfadmin dir>`: the extracted WolfAdmin 1.2.x release (the folder that holds `luascripts/` and `database/`).
+
+The run ends with `ALL TESTS PASSED`, or stops at the first failure. Only Python's unit tests run without those two:
+`python3 tests/test_python.py`.
+
+All test data is **synthetic** (`tests/fixture.py`): generated GUIDs, documentation IP ranges (192.0.2.x, 198.51.100.x,
+203.0.113.x), made-up names. No real player data is in the repository.
+
+## What runs
+
+| step | file | checks |
+|---|---|---|
+| Python unit tests | `tests/test_python.py` | `cl_guid` from etkey (vector from ET:Legacy's `md5.c`), standard MD5 at seed 0, `n_guid` from both `nkey.dat` formats and rejection of bad files, XP field parsing (odd and broken values), GUID rules, merge modes, rcon `status`/`dumpuser` parsing, harvest with canned replies (colour codes, bots, duplicate names, `nc_guid`, dropped reply), links (one owner, only a manual link replaces a rejected one) |
+| MD5 cross-check | `tests/md5/run_md5_check.sh` | Python `cl_guid` equals ET:Legacy's own `Com_MD5FileETCompat` (compiled from the checkout) on three keys |
+| Lua build | `tests/build_lua.sh` | Lua 5.4.3 + luasql.sqlite3 from ET:Legacy's bundled sources |
+| module scenarios ×2 | `tests/fixture.py`, `tests/test_module.lua`, `tests/check_state.py` | the whole module against two N!tmod databases, `etl.db` and a fresh WolfAdmin database, once with stock luasql and once with eGmod-style luasql (`PHANTOM=1`); the two logs must match |
+| Python = Lua | `tests/check_schema.py` | `nitmod_link.py build` and the module's import give the same schema, users (incl. SHA-1 link hashes) and bans |
+| WolfAdmin fix | `tests/test_wolfadmin_compat.lua` | WolfAdmin's real `db/sqlite3.lua` on eGmod-style luasql: fails a new player's connect without the fix; with it, unknown players are nil, new players are added, console player found, empty lists empty |
+
+### Module scenarios in detail
+
+Phase 1 (first map):
+- import of two databases (one N!tmod 2.3.5 style, one nitmod_custom style) and a missing path (logged, skipped, not created);
+  bots and broken GUIDs skipped; an expired ban not imported;
+- **Alpha**, IP matches: linked at once; XP = best of both servers per skill; WolfAdmin level raised 0 → 3 by `nml_levels "3:3"`;
+- **Bravo** (hash sent in lower case), IP matches: linked; XP merged `max` with existing eGmod XP, medals kept; running mute moved to WolfAdmin;
+- **Charlie**, permanently banned: linked, ban moved to WolfAdmin (expires 2147483647, reason `N!tmod: aimbot (by Admin)`), refused;
+- an unlinked player on a banned IP: refused, nothing written to WolfAdmin;
+- another `cl_guid` presenting Charlie's banned `nm_link`: refused, not linked;
+- **Delta** from another IP: pending; `nml_approve`, `nml_reject`, then `nml_link` replaces the rejected link;
+- SQL-injection attempts in `cl_guid`, `ip` and `nm_link`: ignored, no error;
+- map change (`firstTime 0`): nothing happens;
+- `nml_status`, `nml_pending`, `nml_bans`, `nml_import` (skips imported files), usage errors, `nml_lift <ip>`.
+
+Phase 2 (module reloaded, first call is `et_ClientConnect` as after `lua_restart`):
+- Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP; Alpha gets nothing new;
+- `nml_import force` re-reads both files without bringing back the lifted ban or re-applying XP.
+
+`check_state.py` then asserts every link, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute row and level,
+and runs `integrity_check` on all three databases and `foreign_key_check` on WolfAdmin's.
+
+## Results (2026-12-03)
+
+- `tests/run_all.sh`: all steps pass (ET:Legacy `v2.86.2`, WolfAdmin 1.2.1, WSL Ubuntu 24.04, gcc, Python 3.12).
+- Earlier, with copies of two live N!tmod databases (2.3.5 and nitmod_custom 1.0.2) and a real `etl.db`: same scenarios pass;
+  Python and Lua bridges identical. (Those copies hold real player data and are not in the repository.)
+- Player helpers (`set_nmlink.ps1`, `set_nmlink.sh`) on a fake client home: same hashes as Python, old line replaced, other
+  `autoexec.cfg` lines kept, `-Remove`/`--remove` works, the old 100-byte `nkey.dat` read correctly.
+- Harvest: rcon `status` + `dumpuser` against a live nitmod_custom server as a read-only dry run.
+
+### On a test server
+
+ET:Legacy 2.86.2 dedicated server, eGmod qagame and pk3, mod folder `legacy_eg`, `db_mode 2`, `g_xpSave 1`, real ET:Legacy
+2.86.2 Windows client:
+- 1.0.0: the first join exposed eGmod's luasql behaviour (fixed in 1.0.1, guard added to everything since).
+- 2.0.0 with WolfAdmin 1.2.1 + `luasql_compat.lua`: both modules load in order; the one-time import ran once (snapshot
+  copies of two live N!tmod databases); `nml_status` answers over rcon.
+- Real join without `nm_link`: WolfAdmin added the player and alias (impossible without the fix); nitmod_link did nothing.
+- Real join with `nm_link`: link by IP match, XP written (`etl.db` row correct), still correct after the player left;
+  WolfAdmin counted the second visit.
+
+### Not tested yet
+
+- Bans, mutes and the level map against real N!tmod data on a live server (the live databases had none); covered by the
+  scenario tests only.
+- Harvest with real players online on a N!tmod server (only bots were online).
+- Lua builds other than 5.4 (the import needs 5.3+).
+- WolfAdmin with MySQL (`luasql_compat.lua` only wraps the SQLite driver).

@@ -1,0 +1,62 @@
+# nitmod_link: N!tmod players into eGmod / ET:Legacy
+
+Carries players from **N!tmod** servers (2.3.5 and nitmod_custom) over to an **ET:Legacy-based mod** (eGmod, mod folder `legacy_eg`):
+
+- their **XP** goes into ET:Legacy's `etl.db` (`xpsave_users`), once per player;
+- their running **bans and mutes** go into **WolfAdmin**;
+- their **admin level** can be mapped to a WolfAdmin level (optional).
+
+N!tmod knows players by `n_guid` (from `nitmod/nkey.dat`); ET:Legacy knows them by `cl_guid` (from `etmain/etkey`).
+The two keys only meet on the player's own PC, so each player is **linked** once (`n_guid → cl_guid`), and everything moves along that link.
+
+Version **2.0.1** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
+
+## What is in the package
+
+| path | runs on | what it is |
+|---|---|---|
+| `luascripts/nitmod_link/nitmod_link.lua` | game server (Lua module) | the module: one-time import of N!tmod databases, linking at connect, XP, bans/mutes, levels, rcon commands |
+| `luascripts/wolfadmin/db/luasql_compat.lua` | game server (WolfAdmin) | makes WolfAdmin work with eGmod's luasql (without it WolfAdmin fails every new player's connect) |
+| `install/install_server.sh` | game server | installs both Lua files (and WolfAdmin, if given) and applies the one-line WolfAdmin change |
+| `install/server.cfg.example` | game server | the config lines to add |
+| `nitmod_link.py` | anywhere with Python 3.8+ | optional admin tool: build the bridge from copied databases, harvest links over rcon, inspect, bulk apply |
+| `client/set_nmlink.ps1`, `client/set_nmlink.sh` | player's PC | puts the player's link hash into `autoexec.cfg` |
+| `tests/` | Linux / WSL | the full test suite (synthetic data only) |
+| `docs/` | | how it works and how to use it |
+
+## Quick start (server)
+
+```sh
+# 1. install (WolfAdmin release optional, but needed for bans/mutes/levels)
+install/install_server.sh /path/to/server/legacy_eg /path/to/wolfadmin-1.2.x
+# 2. add the lines from install/server.cfg.example to your server config, at least:
+#      set lua_modules "luascripts/nitmod_link/nitmod_link.lua luascripts/wolfadmin/main.lua"
+#      set nml_import  "/path/to/NITMOD_DB.sqlite;/path/to/other/NITMOD_DB.sqlite"
+# 3. restart the server and check over rcon:
+#      nml_status
+```
+Players run `client/set_nmlink.ps1` (Windows) or `client/set_nmlink.sh` (Linux/macOS) once, restart the game and join.
+
+## Documentation
+
+- [docs/INSTALL.md](docs/INSTALL.md): server installation step by step, WolfAdmin fix, config, upgrade, rollback
+- [docs/ADMIN.md](docs/ADMIN.md): rcon commands, the Python tool, everyday workflows
+- [docs/PLAYERS.md](docs/PLAYERS.md): what players do and see
+- [docs/METHODOLOGY.md](docs/METHODOLOGY.md): how the formats were worked out, design, tools used, security
+- [docs/TESTING.md](docs/TESTING.md): how to run the tests, what was tested, results
+- [docs/EGMOD_MENU_TEXT.md](docs/EGMOD_MENU_TEXT.md): note for the eGmod developer about menus showing `MSGID_…` keys (an eGmod issue, not part of this package)
+
+## Requirements
+
+- ET:Legacy 2.86 based server (eGmod), `db_mode 2` (etl.db on disk), `g_xpSave 1`
+- Lua 5.3+ with `luasql.sqlite3` in the game module (eGmod's qagame has Lua 5.4 and luasql built in)
+- WolfAdmin 1.2.x for bans, mutes and levels (not included; get it from the ET:Legacy mirror)
+- Python 3.8+ only for the optional tool and the tests
+
+## Status
+
+Working on a test server with the eGmod qagame and a real ET:Legacy 2.86.2 client: link by IP match, XP carried over and kept, WolfAdmin adding players. Bans, mutes and level mapping are covered by the test suite but have not yet met a live N!tmod ban. See [docs/TESTING.md](docs/TESTING.md).
+
+## Licence
+
+Not chosen yet (private repository). WolfAdmin is GPL-3.0 and is **not** included; `luasql_compat.lua` is a separate file that WolfAdmin loads after a one-line change.

@@ -1,0 +1,21 @@
+// nitmod_link 2.0 - example server config lines (add to the config your server execs)
+
+// ET:Legacy database on disk; XP saving on
+set db_mode "2"
+set db_uri "legacy_eg/etl.db"
+set g_xpSave "1"
+
+// nitmod_link first, then WolfAdmin
+set lua_modules "luascripts/nitmod_link/nitmod_link.lua luascripts/wolfadmin/main.lua"
+
+// N!tmod databases to import once, ';' separated; absolute or relative to fs_homepath.
+// The game server's user needs read access. Use copies if the N!tmod servers are on other machines.
+set nml_import "/srv/et/server1/nitmod/NITMOD_DB.sqlite;/srv/et/server2/nitmod_custom/NITMOD_DB.sqlite"
+
+set nml_autoApprove "ip"           // ip: link at once when the IP matches N!tmod's last IP | always | never
+set nml_merge "max"                // when etl.db already has XP: max | add | replace | skip
+set nml_bans "1"                   // carry N!tmod bans and mutes over (0 = ignore them)
+set nml_ipBans "1"                 // refuse unlinked players whose IP has a running N!tmod ban
+set nml_levels ""                  // N!tmod level -> WolfAdmin level, e.g. "1:1,2:2,3:3,4:4,5:5"; "" = off
+set nml_wolfadmin "wolfadmin.db"   // WolfAdmin database in the mod folder; "" = no WolfAdmin
+set nml_bridge "nitmod_import.sqlite"

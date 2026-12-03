@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+tests/.build/
+# never commit real databases or key files
+*.sqlite
+*.db
+etkey
+nkey.dat
+nckey.dat

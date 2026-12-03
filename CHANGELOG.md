@@ -1,0 +1,27 @@
+# Changelog
+
+## 2.0.1 (2026-12-03)
+- `nml_link` (rcon) and `nitmod_link.py link` replace a **rejected** link, so "reject, then link to the right player" works.
+  Harvest and self-service claims still never override a rejected link.
+- `nml_reject` no longer says the XP will be written.
+
+## 2.0.0 (2026-12-03)
+- Module moved to `luascripts/nitmod_link/nitmod_link.lua`, loaded beside WolfAdmin.
+- One-time import of N!tmod databases by the module itself (`nml_import`), tracked in `import_log`; `nml_import force`.
+- N!tmod bans and mutes: moved into WolfAdmin for linked players; unlinked players refused by IP or banned `nm_link`;
+  holders of a banned nkey under another `cl_guid` refused.
+- Optional N!tmod → WolfAdmin level map (`nml_levels`), raise only, once per link.
+- rcon commands `nml_status`, `nml_pending`, `nml_approve`, `nml_reject`, `nml_link`, `nml_bans`, `nml_lift`, `nml_import`.
+- `luascripts/wolfadmin/db/luasql_compat.lua`: WolfAdmin fix for eGmod's luasql.
+- Bridge schema: new tables `nitmod_bans`, `import_log` (Python tool and module share it); 1.x bridges are upgraded in place.
+
+## 1.0.2 (2026-12-03)
+- Module works when loaded by `lua_restart` (which does not call `et_InitGame`).
+
+## 1.0.1 (2026-12-03)
+- Guard against eGmod's luasql returning an all-NULL row for empty results (first live join showed
+  "already linked to nil" and an empty XP write).
+
+## 1.0.0 (2026-12-03)
+- Bridge database, `nitmod_link.py` (guid, build, harvest, link, pending, approve, reject, apply, show),
+  Lua module writing XP at `et_ClientConnect`, player helpers `set_nmlink.ps1` / `set_nmlink.sh`.
