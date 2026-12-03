@@ -1,8 +1,9 @@
 # Notes for the eGmod developer: two issues
 
-**Build checked:** `eGmod_2.86-dirty.pk3` (sha256 `fc5ed2c9efec9e4f…`), served by a server with the matching `qagame.mp.x86_64.so`.
+**Build checked:** `eGmod_2.86-dirty.pk3` (sha256 `fc5ed2c9efec9e4f…`), served by a server with the matching `qagame.mp.x86_64.so` (sha256 `a979d1c4a953b607…`).
 **Found on:** 2026-12-03, on a test server running with `fs_game legacy_eg`, joined from an ET:Legacy 2.86.2 Windows client.
-**Updated:** 2026-12-03, adding issue 2.
+**Updated:** 2026-12-03, adding issue 2; later the same day, adding what the workaround for issue 2 was checked against
+live (the build on the test server was unchanged).
 
 1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
 2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
@@ -152,5 +153,13 @@ local luasql = wolfa_requireModule("db.luasql_compat")   -- was: local luasql = 
 ```
 
 It's safe because every WolfAdmin table has a NOT NULL `id`, so a real row is never empty. With it, WolfAdmin works on
-eGmod on our test server: it adds new players, and the bans, mutes and levels our module carries over are enforced.
-A fix in eGmod would make the wrapper unnecessary and also fix any other Lua module that uses luasql.
+eGmod on our test server (same build as above, live tests with a real ET:Legacy 2.86.2 client on 2026-12-03):
+
+- new players are added, with their alias; a returning player's visit is counted;
+- a ban written into WolfAdmin refuses the player on the next connect, with the right expiry;
+- a mute written into WolfAdmin mutes chat and voice in game; a mute ended in the database is gone after reconnecting;
+- a raised admin level is in force on the next connect (admin commands work) and a lowered one likewise;
+- `getBanByPlayer()` / `getMuteByPlayer()` find nothing for players without a ban or mute, so they join normally.
+
+All of these go through the "find one" queries that fail without the wrapper. A fix in eGmod would make the wrapper
+unnecessary and also fix any other Lua module that uses luasql.
