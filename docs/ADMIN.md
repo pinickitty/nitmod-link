@@ -26,8 +26,10 @@ Rules
 - A running N!tmod **ban** of a linked account is written into WolfAdmin's `ban` table for that `cl_guid`, and the player is
   refused on that connect. From then on WolfAdmin enforces it; `!unban` (WolfAdmin) lifts it. Permanent N!tmod bans become
   WolfAdmin bans that expire at the end of 32-bit time (2038), as WolfAdmin has no permanent ban.
-- A player who is **not linked** is refused by nitmod_link itself when their IP has a running N!tmod ban (`nml_ipBans 1`) or
-  their `nm_link` is a banned account. Nothing is written into WolfAdmin then; `nml_lift` lifts it.
+- Any player whose IP has a running N!tmod ban of another account, or of no account (a pure IP ban), is refused by
+  nitmod_link itself (`nml_ipBans 1`), linked or not; so is a player who is **not linked** and whose `nm_link` is a banned
+  account. Nothing is written into WolfAdmin then: the ban stays `active` in the bridge and refuses every connect until it
+  expires or `nml_lift <ip|n_guid>` lifts it.
 - Anyone presenting a banned account's `nm_link` from a **different** `cl_guid` is refused (ban evasion with a new etkey).
 - **Mutes** of a linked account are written into WolfAdmin's `mute` table (chat and voice) with the same expiry;
   `!unmute` lifts them. Mutes of unlinked players cannot be applied (WolfAdmin needs a `cl_guid`).

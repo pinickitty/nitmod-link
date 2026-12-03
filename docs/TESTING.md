@@ -86,6 +86,8 @@ then lifted the change and restored the snapshot from the backup.
 | mute lifted | `nml_lift <n_guid>`, WolfAdmin mute set to expire now | player still muted while connected (WolfAdmin keeps the mute in memory), unmuted after reconnecting |
 | level | N!tmod level 3 in the snapshot's `users`, `nml_importnow force`, `set nml_levels "1:1,2:2,3:3,4:4,5:5"`, link set back to `approved` | "WolfAdmin level 0 -> 3 (N!tmod level map)" logged; WolfAdmin player level 3 (Admin), admin commands available in game; XP applied again with merge `max`, which never lowers a skill; link `applied` again |
 | level undone | WolfAdmin level back to 0, bridge level 0, snapshot restored, `nml_levels ""` | player back to Guest after reconnecting |
+| IP ban | 1-hour ban row with no N!tmod guid on the player's last IP, `nml_importnow force` | `nml_banlist` shows it `active` with no n_guid; the (linked) player is refused by nitmod_link with the carried-over ban message; logged "refused: N!tmod ban (n_guid , ip ...)"; bridge row stays `active` with no `cl_guid`; nothing written to WolfAdmin |
+| IP ban lifted | `nml_lift <ip>`, snapshot restored | bridge row `lifted`; player can join at once (no WolfAdmin copy, no reconnect needed) |
 
 Found by these tests and fixed in 2.0.2: the rcon commands `nml_import` and `nml_bans` had the names of cvars, so the
 engine handled them as cvars and the module never saw them (`nml_import force` set the cvar `nml_import` to `force`).
@@ -95,7 +97,9 @@ deploy, `nml_importnow force` and `nml_banlist` worked from the server console.
 ### Not tested yet
 
 - Bans, mutes and admin levels from a real N!tmod moderation history (the live tests used rows added to a snapshot copy).
-- An unlinked player refused by IP ban, and ban evasion with another `cl_guid`, on a live server (scenario tests only).
+- Ban evasion (a banned account's `nm_link` presented from another `cl_guid`) on a live server (scenario tests only).
+- An IP ban against an unlinked player on a live server (the live IP ban test used a linked player; the scenario tests
+  cover the unlinked case).
 - Harvest with real players online on a N!tmod server (only bots were online).
 - Lua builds other than 5.4 (the import needs 5.3+).
 - WolfAdmin with MySQL (`luasql_compat.lua` only wraps the SQLite driver).
