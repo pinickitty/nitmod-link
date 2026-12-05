@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.1.0 (2026-12-05)
+Fixes for the security findings of legacy_eg's step 5 review (S1, S3, S4, S6, S8).
+- **S3, n_guid out of the logs:** the module no longer prints an `n_guid` anywhere (game log, console replies, chat).
+  Accounts show as `#<number>`, their row number in the bridge; `nml_approve`, `nml_reject`, `nml_link` and `nml_lift`
+  accept `#number` or the `n_guid`. Log lines read `claims N!tmod account #12 (approved)` instead of `claims n_guid …`.
+- **S4, levels need an admin:** a link approved automatically (IP match, or `nml_autoApprove always`) still carries the
+  XP at once, but its WolfAdmin level waits for an admin: `nml_pending` lists it, `nml_approvelevel <cl_guid>` /
+  `nml_rejectlevel <cl_guid>` decide, and the level is given on the player's next connect. Links an admin made or
+  approved, and harvested pairs, give the level at once as before. New cvar `nml_autoLevels` (0; 1 = 2.0's behaviour),
+  new bridge table `level_grant`, and auto-approved links are stored with method `userinfo:ip` / `userinfo:always`.
+- **S6, a pending claim no longer locks the account:** a later claim that auto-approves on the account's IP replaces a
+  pending claim of another `cl_guid`; after `nml_pendingDays` (new cvar, 7; 0 = never) any later claim does. A pending
+  claim whose own `cl_guid` later connects from the account's IP is approved. In `nitmod_link.py`, a harvested or manual
+  (approved) pair replaces a pending claim.
+- **S8, safe writes in `nitmod_link.py`:** `build` and `apply` are dry runs on temporary copies unless `--write` is
+  given. `--write` needs `--server HOST:PORT` and refuses while that server answers `getstatus` or (Linux, Windows)
+  another process holds a target file open; it backs each target up to `<file>.bak-<time>` first and makes all changes
+  in one transaction (`apply`: bridge and `etl.db` together). A second run changes nothing. `--server-stopped` is gone.
+  New subcommands `approve-level` / `reject-level`; `pending` also lists waiting levels.
+- **Module import, same rules where they fit:** each file in one transaction, the bridge copied to
+  `nitmod_import.sqlite.bak-<time>` before an import changes it (nothing imported if the copy fails), and
+  `nml_importnow dry` shows what would be read without writing.
+- **S1, the `nm_link` hash:** checked N!tmod's generator: an NGUID is a SHA-1 of the PC clock (no year) plus four
+  letters, about 2^40.5 values, so one GPU inverts any hash in minutes. No protocol change in 2.1; the analysis, options
+  and a recommendation are in `docs/METHODOLOGY.md` (section nkey) for the owner to decide. `PLAYERS.md` now says so and
+  asks players to remove the line once they are linked.
+- `nitmod_link.py build` stored N!tmod's IP with its port (`ip:port`), so the module's IP check never matched accounts
+  built by the tool (the Lua import strips the port). Fixed; `check_schema.py` now compares name, IP, MAC and last seen too.
+- Players' docs: the line must be `setu nm_link`, not `set` (a plain `set` never reaches the server).
+- Tests: scenarios for each fix (claims replaced by IP and after expiry, levels held and approved, an admin-made link
+  with an immediate level, import dry run and backups), a log check that no `n_guid` is printed, Python tests of the
+  dry run, refusal while a server answers or holds `etl.db` open, backups, the one transaction over both files and a
+  second run, and a test of `set_nmlink.sh` writing `setu` with the tool's hashes.
+
 ## 2.0.4 (2026-12-03)
 - Setup guide (`docs/SERVER_SETUP.md`): servers installed from the official ET:Legacy 2.86.2 package have WolfAdmin and
   `GeoIP.dat` in `legacy/`, which eGmod's folder never uses. Such a server takes the with-wolfadmin zip, and copies

@@ -16,10 +16,18 @@ Subcommands
   build     load one or more N!tmod NITMOD_DB.sqlite files into the bridge
   harvest   read n_guid + cl_guid pairs from running N!tmod servers (rcon)
   link      link one n_guid to one cl_guid by hand (admin decision)
-  pending   list links that wait for an admin
+  pending   list links and levels that wait for an admin
   approve   approve a pending link       reject   reject a pending link
+  approve-level / reject-level   decide a WolfAdmin level that waits (cl_guid)
   apply     write approved links into etl.db (server stopped)
   show      show what a cl_guid or n_guid has in the bridge and etl.db
+
+build and apply are dry runs unless --write is given: they work on temporary
+copies and print what would change. With --write they first check that the
+game server is stopped (--server HOST:PORT, and on Linux and Windows that no
+other process has the files open), back the files up next to themselves
+(<file>.bak-<time>), and make all changes in one transaction. Running them a
+second time changes nothing.
 
 Python 3.8+, standard library only.
 """
@@ -30,10 +38,12 @@ import hashlib
 import math
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import struct
 import sys
+import tempfile
 import time
 
 SK_NUM_SKILLS = 7
@@ -88,8 +98,15 @@ CREATE TABLE IF NOT EXISTS import_log (
     bans     INT,
     mutes    INT
 );
+CREATE TABLE IF NOT EXISTS level_grant (
+    cl_guid TEXT PRIMARY KEY NOT NULL,
+    level   INT NOT NULL,
+    status  TEXT NOT NULL CHECK (status IN ('pending','approved','applied','rejected')),
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided TEXT
+);
 """
-# the same schema as luascripts/nitmod_link/nitmod_link.lua (2.0), which also creates it
+# the same schema as luascripts/nitmod_link/nitmod_link.lua (2.1), which also creates it
 
 
 # --------------------------------------------------------------------------
@@ -217,10 +234,172 @@ def open_bridge(path):
     return con
 
 
+def schema_statements():
+    return [stmt.strip() for stmt in BRIDGE_SCHEMA.split(";") if stmt.strip()]
+
+
 def open_ro(path):
     if not os.path.isfile(path):
         sys.exit("no such file: %s" % path)
     return sqlite3.connect("file:%s?mode=ro" % os.path.abspath(path).replace("\\", "/"), uri=True)
+
+
+# --------------------------------------------------------------------------
+# --write safety: server stopped, backups, dry runs on copies
+# --------------------------------------------------------------------------
+
+PROBE_TRIES, PROBE_WAIT = 3, 1.2
+
+
+def server_answers(addr, tries=None, wait=None):
+    """True when a game server answers getstatus at host:port. The VPS firewall passes about one
+    packet per second, so a lost packet is retried."""
+    tries, wait = tries or PROBE_TRIES, wait or PROBE_WAIT
+    host, _, port = addr.rpartition(":")
+    host = host.strip("[]") or "127.0.0.1"
+    try:
+        family, kind, proto, _, sockaddr = socket.getaddrinfo(host, int(port), 0, socket.SOCK_DGRAM)[0]
+    except (socket.gaierror, ValueError) as err:
+        sys.exit("--server %s: %s" % (addr, err))
+    sock = socket.socket(family, kind, proto)
+    try:
+        for _ in range(tries):
+            sock.sendto(b"\xff\xff\xff\xffgetstatus", sockaddr)
+            sock.settimeout(wait)
+            try:
+                if sock.recv(65536).startswith(b"\xff\xff\xff\xff"):
+                    return True
+            except socket.timeout:
+                continue
+            except OSError:          # Windows: port unreachable (nothing listens)
+                time.sleep(wait)
+                continue
+        return False
+    finally:
+        sock.close()
+
+
+def files_open_elsewhere(paths):
+    """Processes other than this one that hold one of `paths` open: (["path: pid name"], how checked).
+    A running ET:Legacy server keeps etl.db open for the whole game."""
+    paths = [p for p in paths if os.path.exists(p)]
+    if sys.platform.startswith("linux") and os.path.isdir("/proc"):
+        targets = {os.path.realpath(p): p for p in paths}
+        busy, denied = [], 0
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit() or int(pid) == os.getpid():
+                continue
+            try:
+                fds = os.listdir("/proc/%s/fd" % pid)
+            except PermissionError:
+                denied += 1
+                continue
+            except OSError:
+                continue
+            for fd in fds:
+                try:
+                    link = os.readlink("/proc/%s/fd/%s" % (pid, fd))
+                except OSError:
+                    continue
+                if link in targets:
+                    try:
+                        with open("/proc/%s/comm" % pid) as fh:
+                            name = fh.read().strip()
+                    except OSError:
+                        name = "?"
+                    busy.append("%s: open in process %s (%s)" % (targets[link], pid, name))
+        how = "all processes" if not denied else "%d processes could not be checked (not yours)" % denied
+        return busy, how
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = ctypes.c_void_p
+        k32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                    ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        busy = []
+        for p in paths:
+            # no sharing at all: fails with a sharing violation while any other process has the file open
+            h = k32.CreateFileW(os.path.abspath(p), 0x80000000, 0, None, 3, 0x80, None)
+            if h is None or h == ctypes.c_void_p(-1).value:
+                if ctypes.get_last_error() == 32:
+                    busy.append("%s: open in another process" % p)
+            else:
+                k32.CloseHandle(ctypes.c_void_p(h))
+        return busy, "all processes"
+    return [], "not checked on this system"
+
+
+def check_stopped(servers, files):
+    """Refuse (exit) while the game server runs."""
+    problems = []
+    for addr in servers:
+        if server_answers(addr):
+            problems.append("the game server at %s answers" % addr)
+        else:
+            print("server check: no answer from %s" % addr)
+    busy, how = files_open_elsewhere(files)
+    problems += busy
+    print("server check: open files looked up (%s)" % how)
+    if problems:
+        sys.exit("refused: the game server is running\n  " + "\n  ".join(problems)
+                 + "\nStop it first (a running server overwrites etl.db rows of online players and uses the bridge).")
+
+
+def copy_db(src, dest):
+    """A consistent copy of an SQLite file (the backup API, not a byte copy)."""
+    s = open_ro(src)
+    d = sqlite3.connect(dest)
+    try:
+        s.backup(d)
+    finally:
+        d.close()
+        s.close()
+
+
+def backup_db(path):
+    base = "%s.bak-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+    dest, n = base, 1
+    while os.path.exists(dest):
+        dest, n = "%s-%d" % (base, n), n + 1
+    copy_db(path, dest)
+    return dest
+
+
+def run_on_targets(args, targets, work):
+    """Runs work({name: path}) on the real files (--write) or on temporary copies (dry run).
+    work makes all its changes in one transaction."""
+    if args.write:
+        if not args.server:
+            sys.exit("--write needs --server HOST:PORT: the game server that uses these files, so the tool can "
+                     "check that it is stopped (repeat it for more servers)")
+        existing = [p for p in targets.values() if os.path.exists(p)]
+        check_stopped(args.server, existing)
+        for p in existing:
+            print("backup  %s" % backup_db(p))
+        work(targets)
+        return
+    tmp = tempfile.mkdtemp(prefix="nitmod_link-dry-")
+    try:
+        copies = {}
+        for name, p in targets.items():
+            copies[name] = os.path.join(tmp, name + ".sqlite")
+            if os.path.exists(p):
+                copy_db(p, copies[name])
+        work(copies)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("dry run: nothing written; add --write (and --server HOST:PORT) to make these changes")
+
+
+def transaction(con, fn):
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        result = fn()
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+    return result
 
 
 def cmd_guid(args):
@@ -239,25 +418,45 @@ def cmd_guid(args):
 
 
 def cmd_build(args):
-    bridge = open_bridge(args.bridge)
-    seen, skipped, sanctions = 0, 0, 0
     for path in args.nitmod_db:
-        tag = args.tag or os.path.basename(os.path.dirname(os.path.abspath(path))) or path
-        src = open_ro(path)
-        src.row_factory = sqlite3.Row
-        for row in src.execute("SELECT name, guid, ip, mac, level, xp, timestamp FROM users"):
-            n_guid = (row["guid"] or "").strip()
-            if not n_guid_valid(n_guid):
-                skipped += 1          # bots and broken rows; N!tmod drops them too
-                continue
-            seen += 1
-            _upsert_user(bridge, n_guid, row, parse_nitmod_xp(row["xp"]), tag)
-        sanctions += _import_bans(bridge, src, tag)
-        src.close()
-    bridge.commit()
-    total = bridge.execute("SELECT count(*) FROM nitmod_users").fetchone()[0]
-    print("read %d valid users (%d skipped), %d running bans/mutes; bridge now holds %d n_guids"
-          % (seen, skipped, sanctions, total))
+        if not os.path.isfile(path):
+            sys.exit("no such file: %s" % path)
+    run_on_targets(args, {"bridge": args.bridge}, lambda t: build_into(t["bridge"], args.nitmod_db, args.tag))
+
+
+def build_into(bridge_path, nitmod_dbs, tag_arg=None):
+    """Loads the N!tmod databases into the bridge in one transaction; returns the counts."""
+    bridge = sqlite3.connect(bridge_path, timeout=10, isolation_level=None)
+    count = {"read": 0, "skipped": 0, "new": 0, "updated": 0, "same": 0, "sanctions": 0, "new_sanctions": 0}
+
+    def work():
+        for stmt in schema_statements():
+            bridge.execute(stmt)
+        for path in nitmod_dbs:
+            tag = tag_arg or os.path.basename(os.path.dirname(os.path.abspath(path))) or path
+            src = open_ro(path)
+            src.row_factory = sqlite3.Row
+            for row in src.execute("SELECT name, guid, ip, mac, level, xp, timestamp FROM users"):
+                n_guid = (row["guid"] or "").strip()
+                if not n_guid_valid(n_guid):
+                    count["skipped"] += 1          # bots and broken rows; N!tmod drops them too
+                    continue
+                count["read"] += 1
+                count[_upsert_user(bridge, n_guid, row, parse_nitmod_xp(row["xp"]), tag)] += 1
+            read, new = _import_bans(bridge, src, tag)
+            count["sanctions"] += read
+            count["new_sanctions"] += new
+            src.close()
+        count["total"] = bridge.execute("SELECT count(*) FROM nitmod_users").fetchone()[0]
+
+    try:
+        transaction(bridge, work)
+    finally:
+        bridge.close()
+    print("read %d valid users (%d skipped), %d running bans/mutes" % (count["read"], count["skipped"], count["sanctions"]))
+    print("changes: %d new users, %d updated, %d unchanged, %d new bans/mutes; bridge holds %d n_guids"
+          % (count["new"], count["updated"], count["same"], count["new_sanctions"], count["total"]))
+    return count
 
 
 def _strip_port(ip):
@@ -268,11 +467,13 @@ def _strip_port(ip):
 
 
 def _import_bans(bridge, src, tag):
-    """Running N!tmod bans and mutes (expires 0 = permanent, else unix time), as the Lua module does."""
-    now, count = int(time.time()), 0
+    """Running N!tmod bans and mutes (expires 0 = permanent, else unix time), as the Lua module does.
+    Returns (running rows read, rows new in the bridge)."""
+    now, count, new = int(time.time()), 0, 0
     for kind, table, by in (("ban", "bans", "banner"), ("mute", "mutes", "muter")):
         if not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
             continue
+        # table and column names come from the fixed list above, never from input
         for row in src.execute("SELECT guid, ip, made, name, reason, expires, %s FROM %s" % (by, table)):
             n_guid = (row[0] or "").strip()
             n_guid = n_guid if n_guid_valid(n_guid) else ""
@@ -283,43 +484,57 @@ def _import_bans(bridge, src, tag):
             except ValueError:
                 expires = 0
             if (n_guid or ip) and (expires == 0 or expires > now):
-                bridge.execute("INSERT OR IGNORE INTO nitmod_bans (kind, n_guid, ip, made, name, reason, "
-                               "expires, issuer, source) VALUES (?,?,?,?,?,?,?,?,?)",
-                               (kind, n_guid, ip, row[2] or "", row[3], row[4], expires, row[6], tag))
+                cur = bridge.execute("INSERT OR IGNORE INTO nitmod_bans (kind, n_guid, ip, made, name, reason, "
+                                     "expires, issuer, source) VALUES (?,?,?,?,?,?,?,?,?)",
+                                     (kind, n_guid, ip, row[2] or "", row[3], row[4], expires, row[6], tag))
                 count += 1
-    return count
+                new += cur.rowcount
+    return count, new
+
+
+def _int(value):
+    try:
+        return int(float(value or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _upsert_user(bridge, n_guid, row, xp, tag):
-    old = bridge.execute("SELECT xp0,xp1,xp2,xp3,xp4,xp5,xp6,last_seen,sources FROM nitmod_users "
-                         "WHERE n_guid = ?", (n_guid,)).fetchone()
-    stamp = row["timestamp"] or 0
+    """Same rules as the Lua import (upsert_user). Returns 'new', 'updated' or 'same'; a row that would not
+    change is not written, so a second build changes nothing."""
+    old = bridge.execute("SELECT xp0,xp1,xp2,xp3,xp4,xp5,xp6,last_seen,sources,name,ip,mac,level "
+                         "FROM nitmod_users WHERE n_guid = ?", (n_guid,)).fetchone()
+    stamp, ip, level = _int(row["timestamp"]), _strip_port(row["ip"]), _int(row["level"])
     if old is None:
         bridge.execute("INSERT INTO nitmod_users (n_guid, link_hash, name, ip, mac, level, "
                        "xp0,xp1,xp2,xp3,xp4,xp5,xp6, last_seen, sources) "
                        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                       (n_guid, link_hash(n_guid), row["name"], row["ip"], row["mac"], row["level"],
-                        *xp, stamp, tag))
-        return
+                       (n_guid, link_hash(n_guid), row["name"], ip, row["mac"], level, *xp, stamp, tag))
+        return "new"
     best = [max(a, b) for a, b in zip(old[:SK_NUM_SKILLS], xp)]   # same player on several servers
     sources = ",".join(sorted(set((old[8] or "").split(",") + [tag]) - {""}))
     newer = stamp >= (old[7] or 0)
-    bridge.execute("UPDATE nitmod_users SET xp0=?,xp1=?,xp2=?,xp3=?,xp4=?,xp5=?,xp6=?, sources=?, "
-                   "last_seen=max(coalesce(last_seen,0),?), "
-                   "name=CASE WHEN ? THEN ? ELSE name END, ip=CASE WHEN ? THEN ? ELSE ip END, "
-                   "mac=CASE WHEN ? THEN ? ELSE mac END, level=max(coalesce(level,0),?) WHERE n_guid=?",
-                   (*best, sources, stamp, newer, row["name"], newer, row["ip"], newer, row["mac"],
-                    row["level"] or 0, n_guid))
+    values = best + [max(old[7] or 0, stamp), sources,
+                     row["name"] if newer else old[9], ip if newer else old[10], row["mac"] if newer else old[11],
+                     max(old[12] or 0, level)]
+    if values == list(old[:SK_NUM_SKILLS]) + [old[7], old[8], old[9], old[10], old[11], old[12]]:
+        return "same"
+    bridge.execute("UPDATE nitmod_users SET xp0=?,xp1=?,xp2=?,xp3=?,xp4=?,xp5=?,xp6=?, last_seen=?, sources=?, "
+                   "name=?, ip=?, mac=?, level=? WHERE n_guid=?", (*values, n_guid))
+    return "updated"
 
 
 def add_link(bridge, n_guid, cl_guid, method, status, note=None, replace_rejected=False):
-    """Returns 'new', 'same' or 'conflict:<other cl_guid>'. An admin's manual link replaces a rejected one."""
+    """Returns 'new', 'replaced', 'same' or 'conflict:<other cl_guid>'. An admin's manual link replaces a rejected
+    one; an approved pair (harvest, manual) replaces a claim that only waits for an admin."""
     old = bridge.execute("SELECT cl_guid, status FROM guid_link WHERE n_guid = ?", (n_guid,)).fetchone()
-    if old is not None and not (replace_rejected and old[1] == "rejected"):
-        return "same" if old[0] == cl_guid else "conflict:" + old[0]
+    if old is not None:
+        replace = (replace_rejected and old[1] == "rejected") or (old[1] == "pending" and status == "approved")
+        if not replace:
+            return "same" if old[0] == cl_guid else "conflict:" + old[0]
     bridge.execute("INSERT OR REPLACE INTO guid_link (n_guid, cl_guid, method, status, note) VALUES (?,?,?,?,?)",
                    (n_guid, cl_guid, method, status, note))
-    return "new"
+    return "new" if old is None else "replaced"
 
 
 def cmd_link(args):
@@ -338,7 +553,12 @@ def cmd_pending(args):
                           "WHERE l.status = 'pending' ORDER BY l.created").fetchall()
     for r in rows:
         print("%s -> %s  %s  %s  nitmod name %r ip %s  %s" % (r[0], r[1], r[2], r[3], r[5], r[6], r[4] or ""))
-    print("%d pending" % len(rows))
+    print("%d link(s) pending" % len(rows))
+    levels = bridge.execute("SELECT cl_guid, level, created FROM level_grant WHERE status = 'pending' "
+                            "ORDER BY created").fetchall()
+    for r in levels:
+        print("level %s -> WolfAdmin level %d  (link approved by IP, %s)" % r)
+    print("%d level(s) pending" % len(levels))
 
 
 def cmd_set_status(args, status):
@@ -349,47 +569,74 @@ def cmd_set_status(args, status):
     print("%s: %d link(s)" % (status, cur.rowcount))
 
 
-def cmd_apply(args):
-    if not args.server_stopped:
-        sys.exit("apply writes etl.db directly: stop the server first (a running server overwrites "
-                 "the rows of online players at map end), then pass --server-stopped.\n"
-                 "While it runs, approved links are applied by nitmod_link.lua when the player connects.")
+def cmd_set_level(args, status):
     bridge = open_bridge(args.bridge)
-    etl = sqlite3.connect(args.etl_db, timeout=10)
-    if etl.execute("SELECT count(*) FROM sqlite_master WHERE name = 'xpsave_users'").fetchone()[0] != 1:
-        sys.exit("%s has no xpsave_users table: start the mod once with db_mode 2 so it creates it" % args.etl_db)
-    done = 0
-    for (cl_guid,) in bridge.execute("SELECT DISTINCT cl_guid FROM guid_link WHERE status = 'approved'").fetchall():
-        xp = apply_one(bridge, etl, cl_guid, args.merge)
-        if xp is not None:
-            done += 1
-            print("%s  %s" % (cl_guid, xp))
-    etl.commit()
+    cur = bridge.execute("UPDATE level_grant SET status = ?, decided = CURRENT_TIMESTAMP "
+                         "WHERE cl_guid = ? AND status IN ('pending', 'approved', 'rejected')",
+                         (status, (args.cl_guid or "").strip().upper()))
     bridge.commit()
-    print("applied %d cl_guid(s) with merge=%s" % (done, args.merge))
+    print("%s: %d level(s)%s" % (status, cur.rowcount,
+                                 " (given on the player's next connect)" if status == "approved" and cur.rowcount else ""))
 
 
-def apply_one(bridge, etl, cl_guid, how):
-    """Same rule as nitmod_link.lua: best XP per skill over the player's n_guids, merged into etl.db."""
-    rows = bridge.execute("SELECT u.xp0,u.xp1,u.xp2,u.xp3,u.xp4,u.xp5,u.xp6 FROM guid_link l "
-                          "JOIN nitmod_users u USING (n_guid) WHERE l.cl_guid = ? AND l.status = 'approved'",
-                          (cl_guid,)).fetchall()
+def cmd_apply(args):
+    if not os.path.isfile(args.etl_db):
+        sys.exit("no such file: %s" % args.etl_db)
+    run_on_targets(args, {"bridge": args.bridge, "etl": args.etl_db},
+                   lambda t: apply_into(t["bridge"], t["etl"], args.merge))
+
+
+def apply_into(bridge_path, etl_path, how):
+    """Writes the XP of approved links into etl.db; bridge and etl.db change in one transaction
+    (etl.db is attached to the bridge connection). Returns the number of cl_guids applied."""
+    con = sqlite3.connect(bridge_path, timeout=10, isolation_level=None)
+    try:
+        for stmt in schema_statements():
+            con.execute(stmt)
+        con.execute("ATTACH DATABASE ? AS etl", (etl_path,))
+        if con.execute("SELECT count(*) FROM etl.sqlite_master WHERE name = 'xpsave_users'").fetchone()[0] != 1:
+            sys.exit("%s has no xpsave_users table: start the mod once with db_mode 2 so it creates it" % etl_path)
+
+        def work():
+            done = 0
+            for (cl_guid,) in con.execute("SELECT DISTINCT cl_guid FROM guid_link WHERE status = 'approved' "
+                                          "ORDER BY cl_guid").fetchall():
+                xp = apply_one(con, cl_guid, how)
+                if xp is not None:
+                    done += 1
+                    print("%s  %s" % (cl_guid, xp))
+            return done
+
+        done = transaction(con, work)
+    finally:
+        con.close()
+    print("applied %d cl_guid(s) with merge=%s (WolfAdmin levels are carried over by the module on connect)"
+          % (done, how))
+    return done
+
+
+def apply_one(con, cl_guid, how):
+    """Same rule as nitmod_link.lua: best XP per skill over the player's n_guids, merged into etl.db
+    (attached to con as 'etl')."""
+    rows = con.execute("SELECT u.xp0,u.xp1,u.xp2,u.xp3,u.xp4,u.xp5,u.xp6 FROM guid_link l "
+                       "JOIN nitmod_users u USING (n_guid) WHERE l.cl_guid = ? AND l.status = 'approved'",
+                       (cl_guid,)).fetchall()
     if not rows:
         return None
     nitmod = [max(col) for col in zip(*rows)]
-    old = etl.execute("SELECT skills, medals FROM xpsave_users WHERE guid = ?", (cl_guid,)).fetchone()
+    old = con.execute("SELECT skills, medals FROM etl.xpsave_users WHERE guid = ?", (cl_guid,)).fetchone()
     if old is None:
         if any(nitmod):
-            etl.execute("INSERT INTO xpsave_users (guid, skills, medals, created, updated) "
+            con.execute("INSERT INTO etl.xpsave_users (guid, skills, medals, created, updated) "
                         "VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
                         (cl_guid, pack_ints(nitmod), pack_ints([0] * SK_NUM_SKILLS)))
         result = nitmod
     else:
         result = merge_xp(unpack_ints(old[0]), nitmod, how)
-        etl.execute("UPDATE xpsave_users SET skills = ?, updated = CURRENT_TIMESTAMP WHERE guid = ?",
+        con.execute("UPDATE etl.xpsave_users SET skills = ?, updated = CURRENT_TIMESTAMP WHERE guid = ?",
                     (pack_ints(result), cl_guid))
-    bridge.execute("UPDATE guid_link SET status = 'applied', applied = CURRENT_TIMESTAMP "
-                   "WHERE cl_guid = ? AND status = 'approved'", (cl_guid,))
+    con.execute("UPDATE guid_link SET status = 'applied', applied = CURRENT_TIMESTAMP "
+                "WHERE cl_guid = ? AND status = 'approved'", (cl_guid,))
     return result
 
 
@@ -540,8 +787,16 @@ def main(argv=None):
     def bridge_arg(q):
         q.add_argument("--bridge", required=True, help="bridge database, e.g. <homepath>/legacy_eg/nitmod_import.sqlite")
 
-    p = sub.add_parser("build", help="load N!tmod databases into the bridge")
+    def write_args(q):
+        q.add_argument("--write", action="store_true",
+                       help="change the files (default: dry run on temporary copies, nothing written)")
+        q.add_argument("--server", action="append", metavar="HOST:PORT",
+                       help="with --write: the game server that uses these files; the tool refuses while it "
+                            "answers (repeatable)")
+
+    p = sub.add_parser("build", help="load N!tmod databases into the bridge (dry run unless --write)")
     bridge_arg(p)
+    write_args(p)
     p.add_argument("--tag", help="source name stored with the rows (default: the DB's folder)")
     p.add_argument("nitmod_db", nargs="+", help="NITMOD_DB.sqlite files (read only)")
 
@@ -567,13 +822,18 @@ def main(argv=None):
         p = sub.add_parser(name, help="%s a pending link" % name)
         bridge_arg(p)
         p.add_argument("n_guid")
+    for name in ("approve-level", "reject-level"):
+        p = sub.add_parser(name, help="%s a WolfAdmin level that waits for an admin" % name.split("-")[0])
+        bridge_arg(p)
+        p.add_argument("cl_guid")
 
-    p = sub.add_parser("apply", help="write approved links into etl.db (server stopped)")
+    p = sub.add_parser("apply", help="write approved links into etl.db (server stopped; dry run unless --write)")
     bridge_arg(p)
+    write_args(p)
     p.add_argument("--etl-db", required=True)
     p.add_argument("--merge", choices=MERGES, default="max",
                    help="when the cl_guid already has XP in etl.db (default: max per skill)")
-    p.add_argument("--server-stopped", action="store_true")
+    p.add_argument("--server-stopped", action="store_true", help=argparse.SUPPRESS)   # 2.0: replaced by --write
 
     p = sub.add_parser("show", help="show one player by n_guid or cl_guid")
     bridge_arg(p)
@@ -584,7 +844,9 @@ def main(argv=None):
     handlers = {"guid": cmd_guid, "build": cmd_build, "harvest": cmd_harvest, "link": cmd_link,
                 "pending": cmd_pending, "apply": cmd_apply, "show": cmd_show,
                 "approve": lambda a: cmd_set_status(a, "approved"),
-                "reject": lambda a: cmd_set_status(a, "rejected")}
+                "reject": lambda a: cmd_set_status(a, "rejected"),
+                "approve-level": lambda a: cmd_set_level(a, "approved"),
+                "reject-level": lambda a: cmd_set_level(a, "rejected")}
     handlers[args.cmd](args)
 
 

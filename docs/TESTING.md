@@ -12,8 +12,8 @@ tests/run_all.sh <etlegacy source dir> <wolfadmin dir>
   Nothing is built or changed inside it; everything goes to `tests/.build/`.
 - `<wolfadmin dir>`: the extracted WolfAdmin 1.2.x release (the folder that holds `luascripts/` and `database/`).
 
-The run ends with `ALL TESTS PASSED`, or stops at the first failure. Only Python's unit tests run without those two:
-`python3 tests/test_python.py`.
+The run ends with `ALL TESTS PASSED`, or stops at the first failure. Python's unit tests and the helper test run without
+those two: `python3 tests/test_python.py` (also on Windows) and `python3 tests/test_helpers.py`.
 
 All test data is **synthetic** (`tests/fixture.py`): generated GUIDs, documentation IP ranges (192.0.2.x, 198.51.100.x,
 203.0.113.x), made-up names. No real player data is in the repository.
@@ -22,11 +22,13 @@ All test data is **synthetic** (`tests/fixture.py`): generated GUIDs, documentat
 
 | step | file | checks |
 |---|---|---|
-| Python unit tests | `tests/test_python.py` | `cl_guid` from etkey (vector from ET:Legacy's `md5.c`), standard MD5 at seed 0, `n_guid` from both `nkey.dat` formats and rejection of bad files, XP field parsing (odd and broken values), GUID rules, merge modes, rcon `status`/`dumpuser` parsing, harvest with canned replies (colour codes, bots, duplicate names, `nc_guid`, dropped reply), links (one owner, only a manual link replaces a rejected one) |
+| Python unit tests | `tests/test_python.py` | `cl_guid` from etkey (vector from ET:Legacy's `md5.c`), standard MD5 at seed 0, `n_guid` from both `nkey.dat` formats and rejection of bad files, XP field parsing (odd and broken values), GUID rules, merge modes, rcon `status`/`dumpuser` parsing, harvest with canned replies (colour codes, bots, duplicate names, `nc_guid`, dropped reply), links (one owner, only a manual link replaces a rejected one, an approved pair replaces a pending claim). **S8:** `build` and `apply` without `--write` write nothing (the bridge is not even created); `--write` without `--server` refused; refused while a fake server answers `getstatus`; `apply --write` refused while another process holds `etl.db` open; `build --write` strips the port from IPs; a second `build --write` reports 0 new / 0 updated and leaves the rows equal to its backup; a trigger failing on the second player leaves **both** files unchanged (one transaction); `apply --write` backs up both files, a second run applies 0; `pending` lists a waiting level, `approve-level` approves it |
+| player helpers | `tests/test_helpers.py` | `set_nmlink.sh` on a made-up client home writes `setu nm_link "<hash>,<hash>"` with the same hashes as `nitmod_link.py` (`nkey.dat` and `nckey.dat`), replaces an old line, keeps other lines, never prints a whole GUID, `--remove` works; `set_nmlink.ps1` writes `setu` (text check); `PLAYERS.md` says `setu`, not `set` |
 | MD5 cross-check | `tests/md5/run_md5_check.sh` | Python `cl_guid` equals ET:Legacy's own `Com_MD5FileETCompat` (compiled from the checkout) on three keys |
 | Lua build | `tests/build_lua.sh` | Lua 5.4.3 + luasql.sqlite3 from ET:Legacy's bundled sources |
-| module scenarios ×2 | `tests/fixture.py`, `tests/test_module.lua`, `tests/check_state.py` | the whole module against two N!tmod databases, `etl.db` and a fresh WolfAdmin database, once with stock luasql and once with eGmod-style luasql (`PHANTOM=1`); the two logs must match |
-| Python = Lua | `tests/check_schema.py` | `nitmod_link.py build` and the module's import give the same schema, users (incl. SHA-1 link hashes) and bans |
+| module scenarios ×2 | `tests/fixture.py`, `tests/test_module.lua`, `tests/check_state.py` | the whole module against three N!tmod databases, `etl.db` and a fresh WolfAdmin database, once with stock luasql and once with eGmod-style luasql (`PHANTOM=1`); the two logs must match |
+| no n_guid printed (S3) | `tests/check_logs.py` | no fixture `n_guid` (either case) in any `[log]`, `[con]` or `[sent]` line of both phases; accounts appear as `N!tmod account #<n>` |
+| Python = Lua | `tests/check_schema.py` | `nitmod_link.py build --write` and the module's import give the same schema, users (incl. SHA-1 link hashes, name, IP without port, MAC, last seen) and bans |
 | WolfAdmin fix | `tests/test_wolfadmin_compat.lua` | WolfAdmin's real `db/sqlite3.lua` on eGmod-style luasql: fails a new player's connect without the fix; with it, unknown players are nil, new players are added, console player found, empty lists empty |
 
 ### Module scenarios in detail
@@ -34,24 +36,45 @@ All test data is **synthetic** (`tests/fixture.py`): generated GUIDs, documentat
 Phase 1 (first map):
 - import of two databases (one N!tmod 2.3.5 style, one nitmod_custom style) and a missing path (logged, skipped, not created);
   bots and broken GUIDs skipped; an expired ban not imported;
-- **Alpha**, IP matches: linked at once; XP = best of both servers per skill; WolfAdmin level raised 0 → 3 by `nml_levels "3:3"`;
+- **Alpha**, IP matches: linked at once (method `userinfo:ip`); XP = best of both servers per skill; the WolfAdmin level 3
+  from `nml_levels "3:3"` is **not** given but waits in `level_grant` (S4); `nml_approvelevel` approves it;
 - **Bravo** (hash sent in lower case), IP matches: linked; XP merged `max` with existing eGmod XP, medals kept; running mute moved to WolfAdmin;
 - **Charlie**, permanently banned: linked, ban moved to WolfAdmin (expires 2147483647, reason `N!tmod: aimbot (by Admin)`), refused;
 - an unlinked player on a banned IP: refused, nothing written to WolfAdmin;
 - another `cl_guid` presenting Charlie's banned `nm_link`: refused, not linked;
 - a new etkey presenting Bravo's muted `nm_link` from another IP: let in, not linked, the mute copied to WolfAdmin for its
   `cl_guid`; connecting again adds no second copy;
-- **Delta** from another IP: pending; `nml_approve`, `nml_reject`, then `nml_link` replaces the rejected link;
+- **Delta** (N!tmod level 5) from another IP: pending; `nml_approve #2` (by account number), `nml_reject <n_guid>`, then
+  `nml_link` replaces the rejected link (method `console`);
+- **Echo** (S6): another `cl_guid` claims it first from a wrong IP (pending); the owner then claims from Echo's IP: the
+  pending claim is replaced, linked and XP applied at once;
+- **Foxtrot** (S6): F1 claims from a wrong IP (pending); F2 from another wrong IP is ignored while F1's claim is fresh;
+  F1's claim is aged past `nml_pendingDays` (7) and F2's next claim replaces it (still pending); F3 right after is ignored;
 - SQL-injection attempts in `cl_guid`, `ip` and `nm_link`: ignored, no error;
 - map change (`firstTime 0`): nothing happens;
-- `nml_status`, `nml_pending`, `nml_banlist`, `nml_importnow` (skips imported files), usage errors, `nml_lift <ip>`.
+- `nml_status`, `nml_pending` (links and levels), `nml_banlist`, `nml_importnow` (skips imported files), usage errors
+  (also `#999`, a bad `cl_guid`), `nml_rejectlevel` with nothing waiting, `nml_lift <ip>`.
 
 Phase 2 (module reloaded, first call is `et_ClientConnect` as after `lua_restart`):
-- Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP; Alpha gets nothing new; the mute evader gets no second copy;
-- `nml_importnow force` re-reads both files without bringing back the lifted ban or re-applying XP.
+- Charlie is let through by the module (WolfAdmin now owns his ban); the lifted IP is let in; Delta gets his XP and
+  WolfAdmin level 4 at once (`5:4`, admin-made link); Alpha gets no XP again but now the approved level 3; the mute
+  evader gets no second copy;
+- F2 connects again from Foxtrot's IP: its own pending claim is approved and the XP applied;
+- a third file is added to `nml_import`: `nml_importnow dry` reads it (log: "dry run, nothing written") and leaves no
+  user, no `import_log` row and no backup; `nml_importnow` then imports it after backing the bridge up;
+- `nml_importnow force` re-reads all files (another backup first) without bringing back the lifted ban or re-applying XP.
 
-`check_state.py` then asserts every link, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute row and level,
-and runs `integrity_check` on all three databases and `foreign_key_check` on WolfAdmin's.
+`check_state.py` then asserts every link and its method, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute
+row and level, the `level_grant` rows, the two bridge backups (valid, the first without the third file's account, the
+second with it), and runs `integrity_check` on all three databases and `foreign_key_check` on WolfAdmin's.
+
+## Results (2026-12-05, 2.1.0)
+
+- `tests/run_all.sh`: all steps pass (ET:Legacy `v2.86.2`, WolfAdmin 1.2.1, WSL Ubuntu 24.04, gcc, Python 3.12):
+  Python unit and S8 tests, helper test, MD5 cross-check, both module scenario runs with state, log and schema checks,
+  identical logs for both luasql behaviours, WolfAdmin compat.
+- `python tests/test_python.py` also passes on Windows 11 (Python 3.14), where the file-in-use check uses an exclusive open.
+- Not re-run for 2.1: the live tests below (test server, real client); the changed paths are covered by the scenarios.
 
 ## Results (2026-12-03)
 

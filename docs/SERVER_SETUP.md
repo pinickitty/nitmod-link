@@ -122,7 +122,8 @@ set lua_modules "luascripts/nitmod_link/nitmod_link.lua luascripts/wolfadmin/mai
 // the N!tmod databases to import (section 6), separated by ';', relative to fs_homepath
 set nml_import "legacy_eg/import/server1_nitmod.sqlite;legacy_eg/import/server2_nitmod_custom.sqlite"
 
-// optional: give players their N!tmod admin level in WolfAdmin (N!tmod level:WolfAdmin level)
+// optional: give players their N!tmod admin level in WolfAdmin (N!tmod level:WolfAdmin level);
+// a link approved only by the player's IP waits for nml_approvelevel before the level is given
 // set nml_levels "1:1,2:2,3:3,4:4,5:5"
 ```
 
@@ -179,7 +180,7 @@ Start the server. Its console or log should show (your numbers will differ):
 ```
 Lua 5.4 API: file 'luascripts/nitmod_link/nitmod_link.lua' loaded into Lua VM
 Lua 5.4 API: file 'luascripts/wolfadmin/main.lua' loaded into Lua VM
-nitmod_link: 2.0.4: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
+nitmod_link: 2.1.0: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
 nitmod_link: import .../legacy_eg/import/server1_nitmod.sqlite: 812 users (14 skipped), 3 running bans, 1 running mutes
 [WolfAdmin] Module 1.2.1 (14 April 2020) loaded successfully. Created by Timo 'Timothy' Smit.
 [WolfAdmin] WolfAdmin running in standalone mode on unix.
@@ -239,11 +240,12 @@ N!tmod key files itself:
 | nitmod_custom key | `Documents\ETLegacy\nitmod_custom\nckey.dat` (same places) |
 
 It adds one line (`setu nm_link "..."`) to their `autoexec.cfg`. The key files never leave the player's PC; the server
-only sees a one-way hash of the N!tmod ID. On their next join they get the message
-`your N!tmod XP has been carried over`.
+only sees a hash of the N!tmod ID. On their next join they get the message
+`your N!tmod XP has been carried over`; then they can take the line out again (`-Remove` / `--remove`), because every
+server they join sees it (see [PLAYERS.md](PLAYERS.md#is-it-safe)).
 
 If the player's IP differs from the one N!tmod last saw for that account, the link waits for you:
-`nml_pending` lists waiting links, `nml_approve <n_guid>` approves one. Everyday admin work is in [ADMIN.md](ADMIN.md).
+`nml_pending` lists waiting links, `nml_approve #<number>` approves one. Everyday admin work is in [ADMIN.md](ADMIN.md).
 
 ## 10. What happens to bans, mutes and levels
 
@@ -252,7 +254,7 @@ If the player's IP differs from the one N!tmod last saw for that account, the li
 | a running **ban** on the account | when the player links: moved into WolfAdmin, player refused; `!unban` lifts it |
 | a running ban on an **IP** | anyone connecting from that IP is refused by nitmod_link; `nml_lift <ip>` lifts it |
 | a running **mute** | when the player links: moved into WolfAdmin (chat and voice); `!unmute` lifts it |
-| an **admin level** | only with `nml_levels` set: the WolfAdmin level is raised to the mapped level, once |
+| an **admin level** | only with `nml_levels` set: the WolfAdmin level is raised to the mapped level, once; when the link was approved only by the player's IP, after you confirm it with `nml_approvelevel <cl_guid>` |
 
 A banned or muted player who comes back with a new etkey but still presents the same N!tmod account (`nm_link`) is
 refused or muted too. More, and

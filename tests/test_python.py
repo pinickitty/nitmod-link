@@ -96,6 +96,172 @@ CL2 = "B2" * 16
 assert n.add_link(b, G2, CL2, "harvest", "approved") == "conflict:" + CL
 b.execute("UPDATE guid_link SET status = 'rejected' WHERE n_guid = ?", (G2,))
 assert n.add_link(b, G2, CL2, "harvest", "approved") == "conflict:" + CL          # harvest never overrides
-assert n.add_link(b, G2, CL2, "manual", "approved", replace_rejected=True) == "new"
+assert n.add_link(b, G2, CL2, "manual", "approved", replace_rejected=True) == "replaced"
 assert b.execute("SELECT cl_guid, status FROM guid_link WHERE n_guid = ?", (G2,)).fetchone() == (CL2, "approved")
 print("link tests ok")
+
+# --- S8: build and apply are dry runs unless --write; --write refuses while the server runs, backs the
+# files up, changes them in one transaction, and a second run changes nothing
+import contextlib  # noqa: E402
+import gc  # noqa: E402
+import glob  # noqa: E402
+import io  # noqa: E402
+import socket  # noqa: E402
+import sqlite3  # noqa: E402
+import subprocess  # noqa: E402
+import threading  # noqa: E402
+from fixture import NITMOD_SCHEMA, ETL_SCHEMA, xpfield  # noqa: E402
+
+n.PROBE_WAIT = 0.3
+
+
+def run(*argv):
+    """main() with its output; returns (output, exit message or None)."""
+    gc.collect()          # sqlite3 connections opened inline below close only on collection (Windows sees them)
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            n.main(list(argv))
+    except SystemExit as err:
+        return buf.getvalue(), str(err.code)
+    return buf.getvalue(), None
+
+
+def free_port():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+class FakeServer(object):
+    """Answers getstatus like a running game server."""
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.settimeout(0.2)
+        self.addr = "127.0.0.1:%d" % self.sock.getsockname()[1]
+        self.stop = False
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def loop(self):
+        while not self.stop:
+            try:
+                data, peer = self.sock.recvfrom(2048)
+            except socket.timeout:
+                continue
+            if data.startswith(b"\xff\xff\xff\xffgetstatus"):
+                self.sock.sendto(b"\xff\xff\xff\xffstatusResponse\n\\sv_hostname\\test\n", peer)
+
+
+d = tempfile.mkdtemp()
+os.makedirs(os.path.join(d, "srv", "nitmod"))
+src = os.path.join(d, "srv", "nitmod", "NITMOD_DB.sqlite")
+c = sqlite3.connect(src)
+c.executescript(NITMOD_SCHEMA)
+c.execute("INSERT INTO users (name, guid, ip, level, xp, timestamp) VALUES (?,?,?,?,?,?)",
+          ("Alpha", G1, "192.0.2.10:27960", 3, xpfield([100, 0, 0, 0, 0, 0, 0]), 1000))
+c.execute("INSERT INTO users (name, guid, ip, level, xp, timestamp) VALUES (?,?,?,?,?,?)",
+          ("Bravo", G2, "192.0.2.20", 0, xpfield([0, 50, 0, 0, 0, 0, 0]), 1000))
+c.execute("INSERT INTO bans VALUES (?,?,?,?,?,?,?,?)", ("Bravo", G2, "", "", "spam", "x", "0", "Admin"))
+c.commit()
+c.close()
+bridge = os.path.join(d, "bridge.sqlite")
+closed = "127.0.0.1:%d" % free_port()
+
+out, err = run("build", "--bridge", bridge, src)                       # dry run by default
+assert err is None and "2 new users" in out and "dry run: nothing written" in out, out
+assert not os.path.exists(bridge), "a dry run created the bridge"
+out, err = run("build", "--write", "--bridge", bridge, src)            # --write needs --server
+assert err and "--server" in err and not os.path.exists(bridge), err
+srv = FakeServer()
+out, err = run("build", "--write", "--server", srv.addr, "--bridge", bridge, src)
+assert err and "refused" in err and srv.addr in err and not os.path.exists(bridge), (out, err)
+out, err = run("build", "--write", "--server", closed, "--bridge", bridge, src)
+assert err is None and "2 new users" in out and "backup" not in out, out   # nothing to back up yet
+b = sqlite3.connect(bridge)
+assert b.execute("SELECT ip FROM nitmod_users WHERE n_guid = ?", (G1,)).fetchone()[0] == "192.0.2.10"   # port stripped
+assert b.execute("SELECT count(*) FROM nitmod_bans").fetchone()[0] == 1
+before = b.execute("SELECT * FROM nitmod_users ORDER BY 1").fetchall()
+b.close()
+out, err = run("build", "--write", "--server", closed, "--bridge", bridge, src)   # second run
+assert err is None and "0 new users, 0 updated, 2 unchanged, 0 new bans/mutes" in out, out
+baks = glob.glob(bridge + ".bak-*")
+assert len(baks) == 1 and sqlite3.connect(baks[0]).execute("SELECT * FROM nitmod_users ORDER BY 1").fetchall() == before
+assert sqlite3.connect(bridge).execute("SELECT * FROM nitmod_users ORDER BY 1").fetchall() == before
+print("build --write tests ok")
+
+etl = os.path.join(d, "etl.db")
+e = sqlite3.connect(etl)
+e.execute(ETL_SCHEMA)
+e.commit()
+e.close()
+b = sqlite3.connect(bridge)
+assert n.add_link(b, G1, CL, "manual", "approved") == "new"
+assert n.add_link(b, G2, CL2, "manual", "approved") == "new"
+b.commit()
+b.close()
+links = "SELECT n_guid, status FROM guid_link ORDER BY 1"
+xprows = "SELECT guid, skills FROM xpsave_users ORDER BY 1"
+
+out, err = run("apply", "--bridge", bridge, "--etl-db", etl)            # dry run
+assert err is None and "applied 2" in out and "dry run" in out, out
+assert sqlite3.connect(etl).execute(xprows).fetchall() == []
+assert {s for _, s in sqlite3.connect(bridge).execute(links)} == {"approved"}
+out, err = run("apply", "--write", "--server", srv.addr, "--bridge", bridge, "--etl-db", etl)
+assert err and "refused" in err, err
+srv.stop = True
+# a process that holds etl.db open, as a running ET:Legacy server does
+holder = subprocess.Popen([sys.executable, "-c", "import sqlite3, sys, time; c = sqlite3.connect(sys.argv[1]); "
+                           "c.execute('SELECT count(*) FROM sqlite_master').fetchone(); print('ready', flush=True); "
+                           "time.sleep(60)", etl], stdout=subprocess.PIPE, text=True)
+assert holder.stdout.readline().strip() == "ready"
+try:
+    out, err = run("apply", "--write", "--server", closed, "--bridge", bridge, "--etl-db", etl)
+    if sys.platform.startswith("linux") or os.name == "nt":
+        assert err and "refused" in err and "open in" in err, (out, err)
+finally:
+    holder.kill()
+    holder.wait()
+# one transaction over both files: a failure on the second player leaves the first one unwritten too
+e = sqlite3.connect(etl)
+e.execute("CREATE TRIGGER boom BEFORE INSERT ON xpsave_users WHEN NEW.guid = '%s' "
+          "BEGIN SELECT RAISE(ABORT, 'boom'); END" % CL2)
+e.commit()
+e.close()
+try:
+    out, err = run("apply", "--write", "--server", closed, "--bridge", bridge, "--etl-db", etl)
+    raise AssertionError("apply went through the failing trigger: %s %s" % (out, err))
+except sqlite3.IntegrityError:
+    pass
+assert sqlite3.connect(etl).execute(xprows).fetchall() == []
+assert {s for _, s in sqlite3.connect(bridge).execute(links)} == {"approved"}
+e = sqlite3.connect(etl)
+e.execute("DROP TRIGGER boom")
+e.commit()
+e.close()
+out, err = run("apply", "--write", "--server", closed, "--bridge", bridge, "--etl-db", etl)
+assert err is None and "applied 2" in out, out
+assert [g for g, _ in sqlite3.connect(etl).execute(xprows)] == sorted([CL, CL2])
+assert {s for _, s in sqlite3.connect(bridge).execute(links)} == {"applied"}
+assert glob.glob(etl + ".bak-*") and len(glob.glob(bridge + ".bak-*")) >= 2
+out, err = run("apply", "--write", "--server", closed, "--bridge", bridge, "--etl-db", etl)   # second run
+assert err is None and "applied 0" in out, out
+print("apply --write tests ok")
+
+# --- S6: an approved pair replaces a claim that only waits for an admin; levels that wait can be decided
+b = n.open_bridge(bridge)
+G3 = make_nguid("TESTCHARLIE")
+assert n.add_link(b, G3, "E1" * 16, "userinfo", "pending") == "new"
+assert n.add_link(b, G3, "E2" * 16, "harvest:x", "pending") == "conflict:" + "E1" * 16
+assert n.add_link(b, G3, "E2" * 16, "harvest:x", "approved") == "replaced"
+assert b.execute("SELECT cl_guid, status FROM guid_link WHERE n_guid = ?", (G3,)).fetchone() == ("E2" * 16, "approved")
+b.execute("INSERT INTO level_grant (cl_guid, level, status) VALUES (?, 3, 'pending')", (CL,))
+b.commit()
+out, err = run("pending", "--bridge", bridge)
+assert "level %s -> WolfAdmin level 3" % CL in out and "1 level(s) pending" in out, out
+out, err = run("approve-level", "--bridge", bridge, CL.lower())
+assert "approved: 1 level(s)" in out, out
+assert b.execute("SELECT status FROM level_grant WHERE cl_guid = ?", (CL,)).fetchone()[0] == "approved"
+print("pending link and level tests ok")

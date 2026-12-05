@@ -18,5 +18,7 @@ set nml_merge "max"                // when etl.db already has XP: max | add | re
 set nml_bans "1"                   // carry N!tmod bans and mutes over (0 = ignore them)
 set nml_ipBans "1"                 // refuse players whose IP has a running N!tmod ban (not their own linked account's)
 set nml_levels ""                  // N!tmod level -> WolfAdmin level, e.g. "1:1,2:2,3:3,4:4,5:5"; "" = off
+set nml_autoLevels "0"             // 0: a link approved by IP waits for nml_approvelevel before its level is given; 1: at once
+set nml_pendingDays "7"            // a claim waiting longer for an admin can be replaced by a later claim (0 = never)
 set nml_wolfadmin "wolfadmin.db"   // WolfAdmin database in the mod folder; "" = no WolfAdmin
 set nml_bridge "nitmod_import.sqlite"

@@ -18,6 +18,9 @@ WA_LUA=$WA/luascripts/wolfadmin
 echo "########## python unit tests"
 python3 "$T/test_python.py"
 
+echo "########## player helpers"
+python3 "$T/test_helpers.py"
+
 echo "########## md5 cross-check against ET:Legacy"
 bash "$T/md5/run_md5_check.sh" "$ETL"
 
@@ -32,10 +35,11 @@ for phantom in 0 1; do
   PHANTOM=$phantom "$B/lua" "$T/test_module.lua" "$T" "$MOD" "$H" 2 > "$B/phase2_$phantom.log"
   grep -h "DONE\|REFUSED\|error" "$B/phase1_$phantom.log" "$B/phase2_$phantom.log"
   python3 "$T/check_state.py" "$H"
+  python3 "$T/check_logs.py" "$H" "$B/phase1_$phantom.log" "$B/phase2_$phantom.log"
   python3 "$T/check_schema.py" "$H" "$B/py_bridge_$phantom.sqlite"
 done
 # both luasql behaviours must give the same log (apart from time stamps and the mode line)
-norm() { grep -v "^\[mode\]" "$1" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:]{5,8}/<time>/g; s#home_[01]#home#g'; }
+norm() { grep -v "^\[mode\]" "$1" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:]{5,8}/<time>/g; s/bak-[0-9]{8}-[0-9]{6}(-[0-9]+)?/bak-<time>/g; s#home_[01]#home#g'; }
 for p in 1 2; do
   diff <(norm "$B/phase${p}_0.log") <(norm "$B/phase${p}_1.log") > /dev/null \
     && echo "phase $p: stock and eGmod-style luasql identical" \

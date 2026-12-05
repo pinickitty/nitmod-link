@@ -1,16 +1,20 @@
 --[[
-nitmod_link.lua 2.0 - eGmod / ET:Legacy server module: N!tmod players -> legacy_eg
+nitmod_link.lua 2.1 - eGmod / ET:Legacy server module: N!tmod players -> legacy_eg
 
 What it does
   * One-time import: reads the N!tmod databases named in nml_import (NITMOD_DB.sqlite of
     2.3.5 or nitmod_custom) into the bridge database: users with their XP, level, last IP,
-    and the bans and mutes that are still running. Each file is imported once; the bridge
-    remembers it (table import_log). `nml_importnow force` in the server console reads them again.
+    and the bans and mutes that are still running. Each file is imported once, in one
+    transaction; the bridge remembers it (table import_log) and is copied to
+    <bridge>.bak-<time> before an import changes it. `nml_importnow force` in the server
+    console reads them again, `nml_importnow dry` shows what an import would do.
   * On every first connect of a player:
       - links the N!tmod accounts behind the player's nm_link (SHA-1 hashes that the
         set_nmlink helper puts in the userinfo; never the n_guid itself) to the player's
         cl_guid. The link is approved at once when the IP matches N!tmod's last IP
-        (nml_autoApprove ip), else it waits for an admin.
+        (nml_autoApprove ip), else it waits for an admin. A waiting claim does not lock the
+        account: a later claim that auto-approves replaces it, and after nml_pendingDays any
+        later claim does.
       - writes the N!tmod XP of approved links into etl.db (xpsave_users), once per link.
         ET:Legacy runs et_ClientConnect before G_XPSave_Load, so the XP is there on that
         very connect.
@@ -21,7 +25,11 @@ What it does
         presenting the nm_link of a muted account linked to someone else gets that mute in WolfAdmin
         too.
       - optional (nml_levels): the player's N!tmod admin level is mapped to a WolfAdmin
-        level, once per link, and only ever raises the WolfAdmin level.
+        level, once per link, and only ever raises the WolfAdmin level. A link that was
+        approved automatically (by IP) carries the XP at once, but the level waits for an
+        admin (nml_approvelevel) unless nml_autoLevels is 1.
+  * The game log never holds an n_guid: accounts are shown as #<number> (their number in
+    the bridge), which every console command accepts in place of the n_guid.
 
 Install (legacy_eg = the mod folder)
   legacy_eg/luascripts/nitmod_link/nitmod_link.lua
@@ -39,14 +47,18 @@ Cvars (all optional)
   nml_bans         1 (default): carry bans and mutes over; 0: ignore them
   nml_ipBans       1 (default): refuse players whose IP has a running N!tmod ban of another account or of none
   nml_levels       N!tmod level -> WolfAdmin level, e.g. "1:1,2:2,3:3,4:4,5:5"; "" (default) = off
+  nml_autoLevels   0 (default): a link approved by IP waits for an admin before its level is given;
+                   1: it gets the level at once too
+  nml_pendingDays  days after which a waiting claim can be replaced by any later claim (7; 0 = never)
 
-Server console
-  nml_status | nml_pending | nml_approve <n_guid> | nml_reject <n_guid>
-  nml_link <n_guid> <cl_guid> | nml_banlist | nml_lift <n_guid|ip> | nml_importnow [force]
+Server console (<account> = n_guid or #number)
+  nml_status | nml_pending | nml_approve <account> | nml_reject <account>
+  nml_link <account> <cl_guid> | nml_approvelevel <cl_guid> | nml_rejectlevel <cl_guid>
+  nml_banlist | nml_lift <account|ip> | nml_importnow [force] [dry]
 ]]
 
 local MODNAME = "nitmod_link"
-local VERSION = "2.0.4"
+local VERSION = "2.1.0"
 local NSKILLS = 7
 local LINK_SALT = "eGmod-nitmod-link:"
 local FOREVER = 2147483647          -- WolfAdmin has no permanent ban: expire at the end of int32 time
@@ -103,6 +115,13 @@ local SCHEMA = {
     users    INT,
     bans     INT,
     mutes    INT
+)]],
+	[[CREATE TABLE IF NOT EXISTS level_grant (
+    cl_guid TEXT PRIMARY KEY NOT NULL,
+    level   INT NOT NULL,
+    status  TEXT NOT NULL CHECK (status IN ('pending','approved','applied','rejected')),
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided TEXT
 )]],
 }
 
@@ -432,6 +451,27 @@ local function has_table(con, name)
 	return #rows(con, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = " .. sql_str(name)) > 0
 end
 
+-- How an account shows in the log and in console replies: #<its row number in the bridge>.
+-- The n_guid is a bearer credential on N!tmod servers, so it is never printed.
+local function acct(bridge, n_guid)
+	if n_guid == nil or n_guid == "" then
+		return "-"
+	end
+	local r = is_nguid(n_guid) and rows(bridge, "SELECT rowid AS id FROM nitmod_users WHERE n_guid = "
+		.. sql_str(n_guid))[1]
+	return r and ("#" .. int(r.id)) or "#?"
+end
+
+-- an account typed on the console: an n_guid or #number; returns the n_guid or nil
+local function account_arg(bridge, s)
+	local id = (s or ""):match("^#(%d+)$")
+	if id then
+		local r = rows(bridge, "SELECT n_guid FROM nitmod_users WHERE rowid = " .. int(id))[1]
+		return r and r.n_guid or nil
+	end
+	return is_nguid(s) and s or nil
+end
+
 -- --------------------------------------------------------------------------
 -- one-time import of N!tmod databases
 -- --------------------------------------------------------------------------
@@ -498,7 +538,7 @@ local function import_bans(bridge, src, kind, tag, now)
 	return count
 end
 
-local function import_file(env, bridge, path)
+local function import_file(env, bridge, path, dry)
 	local tag = path:match("([^/\\]+[/\\][^/\\]+)[/\\][^/\\]+$") or path
 	return with_db(env, path, function(src)
 		if not has_table(src, "users") then
@@ -529,14 +569,68 @@ local function import_file(env, bridge, path)
 			exec(bridge, "ROLLBACK")
 			error(err, 0)
 		end
+		local text = string.format("%d users (%d skipped), %d running bans, %d running mutes", users, skipped, bans, mutes)
+		if dry then
+			exec(bridge, "ROLLBACK")    -- a dry run changes nothing
+			return "dry run, nothing written: would read " .. text
+		end
 		exec(bridge, string.format("INSERT OR REPLACE INTO import_log (path, imported, users, bans, mutes) "
 			.. "VALUES (%s, CURRENT_TIMESTAMP, %d, %d, %d)", sql_str(path), users, bans, mutes))
 		exec(bridge, "COMMIT")
-		return string.format("%d users (%d skipped), %d running bans, %d running mutes", users, skipped, bans, mutes)
+		return text
 	end)
 end
 
-local function import_all(force)
+-- copy the bridge file before an import changes it; returns the copy's path, or nil and an error
+local function backup_bridge()
+	local src = io.open(paths.bridge, "rb")
+	if not src then
+		return nil, "cannot read " .. paths.bridge
+	end
+	local data = src:read("a")
+	src:close()
+	local base = paths.bridge .. ".bak-" .. os.date("%Y%m%d-%H%M%S")
+	local dest, n = base, 1
+	while file_exists(dest) do
+		dest = base .. "-" .. n
+		n = n + 1
+	end
+	local out = io.open(dest, "wb")
+	if not out then
+		return nil, "cannot write " .. dest
+	end
+	local ok = out:write(data)
+	out:close()
+	if not ok then
+		return nil, "cannot write " .. dest
+	end
+	return dest
+end
+
+-- { files = the files of nml_import that an import would read, data = whether the bridge holds anything yet }
+local function import_todo(env, list, force)
+	local home = cvar("fs_homepath", ".")
+	return with_db(env, paths.bridge, function(bridge)
+		ensure_schema(bridge)
+		local todo = {}
+		for item in list:gmatch("[^;]+") do
+			local path = join(home, item:match("^%s*(.-)%s*$"))
+			local seen = rows(bridge, "SELECT path FROM import_log WHERE path = " .. sql_str(path))[1]
+			if seen and not force then
+				-- imported before: nothing to do
+			elseif not file_exists(path) then
+				log("import: no such file " .. path)      -- luasql would create an empty one
+			else
+				todo[#todo + 1] = path
+			end
+		end
+		local data = rows(bridge, "SELECT 'x' AS x WHERE EXISTS (SELECT 1 FROM nitmod_users) "
+			.. "OR EXISTS (SELECT 1 FROM guid_link) OR EXISTS (SELECT 1 FROM nitmod_bans)")[1] ~= nil
+		return { files = todo, data = data }      -- with_db passes one value on
+	end)
+end
+
+local function import_all(force, dry)
 	local list = cvar("nml_import", "")
 	if list == "" then
 		return 0
@@ -545,23 +639,25 @@ local function import_all(force)
 		log("import needs Lua 5.3 or newer: skipped")
 		return 0
 	end
-	local home = cvar("fs_homepath", ".")
 	local done = 0
 	with_env(function(env)
+		local todo = import_todo(env, list, force)
+		if #todo.files == 0 then
+			return
+		end
+		if todo.data and not dry then
+			local copy, err = backup_bridge()
+			if not copy then
+				log("import: no backup of the bridge (" .. tostring(err) .. "): nothing imported")
+				return
+			end
+			log("import: bridge backed up to " .. copy)
+		end
 		with_db(env, paths.bridge, function(bridge)
-			ensure_schema(bridge)
-			for item in list:gmatch("[^;]+") do
-				local path = join(home, item:match("^%s*(.-)%s*$"))
-				local seen = rows(bridge, "SELECT path FROM import_log WHERE path = " .. sql_str(path))[1]
-				if seen and not force then
-					-- imported before: nothing to do
-				elseif not file_exists(path) then
-					log("import: no such file " .. path)      -- luasql would create an empty one
-				else
-					local ok, msg = pcall(import_file, env, bridge, path)
-					log(string.format("import %s: %s", path, ok and msg or ("failed: " .. tostring(msg))))
-					done = done + (ok and 1 or 0)
-				end
+			for _, path in ipairs(todo.files) do
+				local ok, msg = pcall(import_file, env, bridge, path, dry)
+				log(string.format("import %s: %s", path, ok and msg or ("failed: " .. tostring(msg))))
+				done = done + (ok and 1 or 0)
 			end
 		end)
 	end)
@@ -643,12 +739,8 @@ local function level_map()
 	return next(map) and map or nil
 end
 
--- raise the WolfAdmin level from the N!tmod levels of the links just applied
-local function apply_level(wa, bridge, cl_guid, ip, n_guids)
-	local map = level_map()
-	if not map or #n_guids == 0 then
-		return nil
-	end
+-- the highest WolfAdmin level the level map gives these n_guids, or nil
+local function mapped_level(bridge, map, n_guids)
 	local best
 	for _, g in ipairs(n_guids) do
 		local u = rows(bridge, "SELECT n_guid, level FROM nitmod_users WHERE n_guid = " .. sql_str(g))[1]
@@ -657,16 +749,71 @@ local function apply_level(wa, bridge, cl_guid, ip, n_guids)
 			best = to
 		end
 	end
-	if not best or #rows(wa, string.format("SELECT id FROM level WHERE id = %d", best)) == 0 then
-		return nil
+	return best
+end
+
+-- raise the player's WolfAdmin level to `level` when that level exists and is higher; returns true when raised
+local function raise_level(wa, cl_guid, ip, level, why)
+	if not level or #rows(wa, string.format("SELECT id FROM level WHERE id = %d", level)) == 0 then
+		return false
 	end
 	local pid, cur = wa_player(wa, cl_guid, ip)
-	if cur >= best then
+	if cur >= level then
+		return false
+	end
+	exec(wa, string.format("UPDATE player SET level_id = %d WHERE id = %d", level, pid))
+	log(string.format("%s WolfAdmin level %d -> %d (%s)", cl_guid, cur, level, why))
+	return true
+end
+
+-- does WolfAdmin know this level, and is it above the player's current one?
+local function would_raise(wa, cl_guid, level)
+	if not level or #rows(wa, string.format("SELECT id FROM level WHERE id = %d", level)) == 0 then
+		return false
+	end
+	local p = rows(wa, "SELECT id, level_id FROM player WHERE guid = " .. sql_str(cl_guid))[1]
+	return not p or int(p.level_id) < level
+end
+
+-- Levels from the links just applied. A link an admin made or approved (trusted) raises the level at
+-- once. A link approved automatically by IP only records the level in level_grant, where it waits for
+-- nml_approvelevel (unless nml_autoLevels is 1). Returns "raised", "waiting" or nil.
+local function apply_level(wa, bridge, cl_guid, ip, done)
+	local map = level_map()
+	if not map or #done.n_guids == 0 then
 		return nil
 	end
-	exec(wa, string.format("UPDATE player SET level_id = %d WHERE id = %d", best, pid))
-	log(string.format("%s WolfAdmin level %d -> %d (N!tmod level map)", cl_guid, cur, best))
-	return best
+	local auto_ok = cvar("nml_autoLevels", "0") == "1"
+	local trusted = auto_ok and done.n_guids or done.trusted
+	local result = raise_level(wa, cl_guid, ip, mapped_level(bridge, map, trusted), "N!tmod level map") and "raised" or nil
+	local best = mapped_level(bridge, map, done.n_guids)
+	if not auto_ok and would_raise(wa, cl_guid, best) then
+		local old = rows(bridge, "SELECT status, level FROM level_grant WHERE cl_guid = " .. sql_str(cl_guid))[1]
+		-- an admin's rejection stands; a higher level than one waiting or given before waits anew
+		if not old or ((old.status == "pending" or old.status == "applied") and int(old.level) < best) then
+			exec(bridge, string.format("INSERT OR REPLACE INTO level_grant (cl_guid, level, status) VALUES (%s, %d, "
+				.. "'pending')", sql_str(cl_guid), best))
+			log(string.format("%s WolfAdmin level %d waits for an admin (link approved by IP): nml_approvelevel %s",
+				cl_guid, best, cl_guid))
+			result = result or "waiting"
+		elseif old.status == "pending" then
+			result = result or "waiting"
+		end
+	end
+	return result
+end
+
+-- levels an admin approved with nml_approvelevel: given on the player's next connect
+local function apply_level_grant(wa, bridge, cl_guid, ip)
+	local g = rows(bridge, "SELECT status, level FROM level_grant WHERE cl_guid = " .. sql_str(cl_guid)
+		.. " AND status = 'approved'")[1]
+	if not g then
+		return false
+	end
+	local raised = raise_level(wa, cl_guid, ip, int(g.level), "N!tmod level, approved by an admin")
+	exec(bridge, "UPDATE level_grant SET status = 'applied', decided = coalesce(decided, CURRENT_TIMESTAMP) "
+		.. "WHERE cl_guid = " .. sql_str(cl_guid))
+	return raised
 end
 
 -- --------------------------------------------------------------------------
@@ -687,35 +834,57 @@ local function resolve_hashes(bridge, hashes)
 	return found
 end
 
+-- A claim from the player's own userinfo. method 'userinfo:<policy>' marks a link approved automatically
+-- (its level waits for an admin); 'userinfo' a claim that waited for an admin.
 local function claim(bridge, cl_guid, users, ip, policy, notes)
+	local days = int(cvar("nml_pendingDays", "7"), 7)
 	for _, user in ipairs(users) do
-		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(user.n_guid))[1]
-		if not link then
-			local ok = policy == "always" or (policy == "ip" and user.ip ~= nil and user.ip == ip)
-			local status = ok and "approved" or "pending"
-			exec(bridge, string.format("INSERT INTO guid_link (n_guid, cl_guid, method, status) "
-				.. "VALUES (%s, %s, 'userinfo', %s)", sql_str(user.n_guid), sql_str(cl_guid), sql_str(status)))
-			log(string.format("%s claims n_guid %s (%s)", cl_guid, user.n_guid, status))
+		local link = rows(bridge, string.format("SELECT cl_guid, status, CASE WHEN %d > 0 AND created < "
+			.. "datetime('now', '-%d days') THEN 1 ELSE 0 END AS old FROM guid_link WHERE n_guid = %s",
+			days, days, sql_str(user.n_guid)))[1]
+		local auto = policy == "always" or (policy == "ip" and user.ip ~= nil and user.ip == ip)
+		local status = auto and "approved" or "pending"
+		local method = auto and ("userinfo:" .. policy) or "userinfo"
+		local who = acct(bridge, user.n_guid)
+		-- a claim waiting for an admin does not lock the account: one that auto-approves replaces it,
+		-- and so does any claim once it has waited nml_pendingDays
+		local stale = link and link.cl_guid ~= cl_guid and link.status == "pending" and (auto or int(link.old) == 1)
+		if not link or stale then
+			exec(bridge, string.format("INSERT OR REPLACE INTO guid_link (n_guid, cl_guid, method, status) "
+				.. "VALUES (%s, %s, %s, %s)", sql_str(user.n_guid), sql_str(cl_guid), sql_str(method), sql_str(status)))
+			log(string.format("%s claims N!tmod account %s (%s)%s", cl_guid, who, status,
+				stale and (", replaces the waiting claim of " .. link.cl_guid) or ""))
 			if status == "pending" then
 				notes[#notes + 1] = "your N!tmod XP waits for an admin to approve the link"
 			end
+		elseif link.cl_guid == cl_guid and link.status == "pending" and auto then
+			exec(bridge, string.format("UPDATE guid_link SET status = 'approved', method = %s WHERE n_guid = %s",
+				sql_str(method), sql_str(user.n_guid)))
+			log(string.format("%s claims N!tmod account %s again, now from its IP (approved)", cl_guid, who))
 		elseif link.cl_guid ~= cl_guid then
-			log(string.format("%s claims n_guid %s, already linked to %s: ignored", cl_guid, user.n_guid, link.cl_guid))
-			notes[#notes + 1] = "that N!tmod account is linked to another player; ask an admin"
+			log(string.format("%s claims N!tmod account %s, already %s by %s: ignored", cl_guid, who,
+				link.status == "pending" and "claimed" or "linked", link.cl_guid))
+			notes[#notes + 1] = link.status == "pending"
+				and "that N!tmod account has a claim waiting for an admin; ask an admin"
+				or "that N!tmod account is linked to another player; ask an admin"
 		end
 	end
 end
 
--- write the XP of all approved links of this cl_guid into etl.db; returns { xp =, n_guids = } or nil
+-- write the XP of all approved links of this cl_guid into etl.db; returns { xp =, n_guids =, trusted = } or nil
+-- (trusted: the n_guids whose link an admin made or approved, not approved automatically)
 local function apply_xp(bridge, etl, cl_guid, how)
-	local found = rows(bridge, "SELECT u.n_guid, u.xp0, u.xp1, u.xp2, u.xp3, u.xp4, u.xp5, u.xp6 FROM guid_link l "
+	local found = rows(bridge, "SELECT u.n_guid, u.xp0, u.xp1, u.xp2, u.xp3, u.xp4, u.xp5, u.xp6, l.method FROM guid_link l "
 		.. "JOIN nitmod_users u USING (n_guid) WHERE l.cl_guid = " .. sql_str(cl_guid) .. " AND l.status = 'approved'")
 	if #found == 0 then
 		return nil
 	end
-	local nitmod, any, n_guids = {}, false, {}
+	local nitmod, any, n_guids, trusted = {}, false, {}, {}
 	for _, r in ipairs(found) do
 		n_guids[#n_guids + 1] = r.n_guid
+		if not tostring(r.method or ""):match("^userinfo:") then
+			trusted[#trusted + 1] = r.n_guid
+		end
 	end
 	for i = 1, NSKILLS do
 		nitmod[i] = 0
@@ -736,7 +905,7 @@ local function apply_xp(bridge, etl, cl_guid, how)
 	exec(bridge, "UPDATE guid_link SET status = 'applied', applied = CURRENT_TIMESTAMP WHERE cl_guid = "
 		.. sql_str(cl_guid) .. " AND status = 'approved'")
 	log(string.format("%s gets N!tmod XP %s (merge %s)", cl_guid, table.concat(nitmod, ","), how))
-	return { xp = nitmod, n_guids = n_guids }
+	return { xp = nitmod, n_guids = n_guids, trusted = trusted }
 end
 
 local function in_list(list)
@@ -791,7 +960,8 @@ local function copy_mute(bridge, wa, cl_guid, ip, claimed, is_linked)
 	for _, state in ipairs({ "active", "transferred" }) do
 		for _, b in ipairs(running(bridge, others, nil, "mute", state)) do
 			transfer(wa, b, cl_guid, ip)
-			log(string.format("%s: holds the nkey of %s, muted on N!tmod: mute copied to WolfAdmin", cl_guid, b.n_guid))
+			log(string.format("%s: holds the nkey of N!tmod account %s, muted on N!tmod: mute copied to WolfAdmin", cl_guid,
+					acct(bridge, b.n_guid)))
 			return
 		end
 	end
@@ -823,9 +993,10 @@ local function sanctions(bridge, wa, cl_guid, ip, claimed)
 		if wa and is_linked[b.n_guid] then
 			transfer(wa, b, cl_guid, ip)
 			mark(bridge, b, "transferred", cl_guid)
-			log(string.format("%s: N!tmod ban of %s moved to WolfAdmin", cl_guid, b.n_guid))
+			log(string.format("%s: N!tmod ban of account %s moved to WolfAdmin", cl_guid, acct(bridge, b.n_guid)))
 		else
-			log(string.format("%s refused: N!tmod ban (n_guid %s, ip %s)", cl_guid, b.n_guid, b.ip))
+			log(string.format("%s refused: N!tmod ban (account %s, ip %s)", cl_guid, acct(bridge, b.n_guid),
+				b.ip ~= "" and b.ip or "-"))
 		end
 		refuse = refuse or refuse_text(b)
 	end
@@ -837,7 +1008,8 @@ local function sanctions(bridge, wa, cl_guid, ip, claimed)
 	end
 	for _, b in ipairs(running(bridge, held, nil, "ban", "transferred")) do
 		if b.cl_guid ~= cl_guid then
-			log(string.format("%s refused: holds the nkey of %s, banned on %s", cl_guid, b.n_guid, tostring(b.cl_guid)))
+			log(string.format("%s refused: holds the nkey of N!tmod account %s, banned on %s", cl_guid,
+					acct(bridge, b.n_guid), tostring(b.cl_guid)))
 			refuse = refuse or refuse_text(b)
 		end
 	end
@@ -845,7 +1017,7 @@ local function sanctions(bridge, wa, cl_guid, ip, claimed)
 		if wa then
 			transfer(wa, b, cl_guid, ip)
 			mark(bridge, b, "transferred", cl_guid)
-			log(string.format("%s: N!tmod mute of %s moved to WolfAdmin", cl_guid, b.n_guid))
+			log(string.format("%s: N!tmod mute of account %s moved to WolfAdmin", cl_guid, acct(bridge, b.n_guid)))
 		end
 	end
 	if wa then
@@ -877,11 +1049,18 @@ local function on_connect(clientNum)
 				local done = with_db(env, paths.etl, function(etl)
 					return apply_xp(bridge, etl, cl_guid, cvar("nml_merge", "max"))
 				end)
+				local level
 				if done then
 					notes[#notes + 1] = "your N!tmod XP has been carried over"
-					if wa and apply_level(wa, bridge, cl_guid, ip, done.n_guids) then
-						notes[#notes + 1] = "your N!tmod admin level has been carried over"
-					end
+					level = wa and apply_level(wa, bridge, cl_guid, ip, done)
+				end
+				if wa and apply_level_grant(wa, bridge, cl_guid, ip) then
+					level = "raised"
+				end
+				if level == "raised" then
+					notes[#notes + 1] = "your N!tmod admin level has been carried over"
+				elseif level == "waiting" then
+					notes[#notes + 1] = "your N!tmod admin level waits for an admin"
 				end
 			end)
 			if wa then
@@ -911,21 +1090,47 @@ local function bridge_do(fn)
 	end)
 end
 
-local function set_status(n_guid, status)
-	if not is_nguid(n_guid) then
-		say("usage: nml_" .. (status == "approved" and "approve" or "reject") .. " <n_guid>")
+local function set_status(arg, status)
+	bridge_do(function(bridge)
+		local n_guid = account_arg(bridge, arg)
+		if not n_guid then
+			say("usage: nml_" .. (status == "approved" and "approve" or "reject") .. " <n_guid|#number>")
+			return
+		end
+		local who = acct(bridge, n_guid)
+		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(n_guid))[1]
+		if not link then
+			say("no link for N!tmod account " .. who)
+		elseif link.status == "applied" then
+			say("N!tmod account " .. who .. " is already applied to " .. link.cl_guid)
+		else
+			-- approved by an admin: no longer counts as approved automatically (its level is given at once)
+			exec(bridge, string.format("UPDATE guid_link SET status = %s, method = CASE WHEN %s = 'approved' AND method "
+				.. "LIKE 'userinfo:%%' THEN 'userinfo' ELSE method END WHERE n_guid = %s", sql_str(status),
+				sql_str(status), sql_str(n_guid)))
+			say(string.format("N!tmod account %s -> %s: %s%s", who, link.cl_guid, status, status == "approved"
+				and " (XP is written on the player's next connect)" or " (nml_link can link it to another cl_guid)"))
+		end
+	end)
+end
+
+local function set_level_status(cl_guid, status)
+	cl_guid = string.upper(cl_guid or "")
+	if not is_hex(cl_guid, 32) then
+		say("usage: nml_" .. (status == "approved" and "approvelevel" or "rejectlevel") .. " <cl_guid>")
 		return
 	end
 	bridge_do(function(bridge)
-		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(n_guid))[1]
-		if not link then
-			say("no link for " .. n_guid)
-		elseif link.status == "applied" then
-			say(n_guid .. " is already applied to " .. link.cl_guid)
+		local g = rows(bridge, "SELECT status, level FROM level_grant WHERE cl_guid = " .. sql_str(cl_guid))[1]
+		if not g then
+			say("no level waits for " .. cl_guid)
+		elseif g.status == "applied" then
+			say(string.format("%s already has WolfAdmin level %d from N!tmod", cl_guid, int(g.level)))
 		else
-			exec(bridge, "UPDATE guid_link SET status = " .. sql_str(status) .. " WHERE n_guid = " .. sql_str(n_guid))
-			say(string.format("%s -> %s: %s%s", n_guid, link.cl_guid, status, status == "approved"
-				and " (XP is written on the player's next connect)" or " (nml_link can link it to another cl_guid)"))
+			exec(bridge, string.format("UPDATE level_grant SET status = %s, decided = CURRENT_TIMESTAMP WHERE cl_guid = %s",
+				sql_str(status), sql_str(cl_guid)))
+			say(string.format("%s WolfAdmin level %d: %s%s", cl_guid, int(g.level), status,
+				status == "approved" and " (given on the player's next connect)" or ""))
 		end
 	end)
 end
@@ -962,10 +1167,16 @@ function commands.nml_pending()
 		local list = rows(bridge, "SELECT l.n_guid, l.cl_guid, l.created, u.name, u.ip FROM guid_link l "
 			.. "LEFT JOIN nitmod_users u USING (n_guid) WHERE l.status = 'pending' ORDER BY l.created")
 		for _, r in ipairs(list) do
-			say(string.format("  %s -> %s  %s  last N!tmod ip %s  (%s)", r.n_guid, r.cl_guid,
+			say(string.format("  link  %s -> %s  %s  last N!tmod ip %s  (%s)", acct(bridge, r.n_guid), r.cl_guid,
 				tostring(r.name or "?"), tostring(r.ip or "?"), r.created))
 		end
-		say(string.format("%d pending; nml_approve <n_guid> or nml_reject <n_guid>", #list))
+		local levels = rows(bridge, "SELECT cl_guid, level, created FROM level_grant WHERE status = 'pending' ORDER BY created")
+		for _, r in ipairs(levels) do
+			say(string.format("  level %s -> WolfAdmin level %d  (link approved by IP, %s)", r.cl_guid, int(r.level),
+				r.created))
+		end
+		say(string.format("%d link(s) pending: nml_approve or nml_reject <#number|n_guid>; %d level(s) pending: "
+			.. "nml_approvelevel or nml_rejectlevel <cl_guid>", #list, #levels))
 	end)
 end
 
@@ -977,25 +1188,36 @@ function commands.nml_reject(a)
 	set_status(a[1], "rejected")
 end
 
+function commands.nml_approvelevel(a)
+	set_level_status(a[1], "approved")
+end
+
+function commands.nml_rejectlevel(a)
+	set_level_status(a[1], "rejected")
+end
+
 function commands.nml_link(a)
-	local n_guid, cl_guid = a[1], string.upper(a[2] or "")
-	if not is_nguid(n_guid) or not is_hex(cl_guid, 32) then
-		say("usage: nml_link <n_guid> <cl_guid>")
-		return
-	end
+	local cl_guid = string.upper(a[2] or "")
 	bridge_do(function(bridge)
-		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(n_guid))[1]
-		if link and link.status ~= "rejected" then
-			say(string.format("%s is already linked to %s (%s); nml_reject it first", n_guid, link.cl_guid, link.status))
+		local n_guid = account_arg(bridge, a[1])
+		if not n_guid or not is_hex(cl_guid, 32) then
+			say("usage: nml_link <n_guid|#number> <cl_guid>")
 			return
 		end
-		if #rows(bridge, "SELECT n_guid FROM nitmod_users WHERE n_guid = " .. sql_str(n_guid)) == 0 then
-			say("warning: " .. n_guid .. " is not in the bridge (no XP to carry over yet)")
+		local who = acct(bridge, n_guid)
+		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(n_guid))[1]
+		if link and link.status ~= "rejected" then
+			say(string.format("N!tmod account %s is already linked to %s (%s); nml_reject it first", who, link.cl_guid,
+				link.status))
+			return
+		end
+		if who == "#?" then
+			say("warning: that n_guid is not in the bridge (no XP to carry over yet)")
 		end
 		-- a rejected link is replaced
 		exec(bridge, string.format("INSERT OR REPLACE INTO guid_link (n_guid, cl_guid, method, status) VALUES (%s, %s, "
 			.. "'console', 'approved')", sql_str(n_guid), sql_str(cl_guid)))
-		say(string.format("%s -> %s approved (XP is written on the player's next connect)", n_guid, cl_guid))
+		say(string.format("N!tmod account %s -> %s approved (XP is written on the player's next connect)", who, cl_guid))
 	end)
 end
 
@@ -1005,33 +1227,41 @@ function commands.nml_banlist()
 			.. "FROM nitmod_bans WHERE state != 'lifted' AND (expires = 0 OR expires > %d) ORDER BY kind, name", os.time()))
 		for _, r in ipairs(list) do
 			say(string.format("  %-4s %-11s %s  %s  ip %s  expires %s  %s%s", r.kind, r.state,
-				r.n_guid ~= "" and r.n_guid or "-", (tostring(r.name or "?"):gsub("%^.", "")), r.ip ~= "" and r.ip or "-",
+				acct(bridge, r.n_guid), (tostring(r.name or "?"):gsub("%^.", "")), r.ip ~= "" and r.ip or "-",
 				int(r.expires, 0) == 0 and "never" or os.date("%Y-%m-%d", int(r.expires)),
 				tostring(r.reason or ""), r.cl_guid and (" -> " .. r.cl_guid) or ""))
 		end
-		say(string.format("%d running; nml_lift <n_guid|ip> lifts one here", #list))
+		say(string.format("%d running; nml_lift <#number|n_guid|ip> lifts one here", #list))
 	end)
 end
 
 function commands.nml_lift(a)
 	local key = a[1] or ""
-	if not is_nguid(key) and not is_ip(key) then
-		say("usage: nml_lift <n_guid|ip>")
-		return
-	end
 	bridge_do(function(bridge)
-		local col = is_nguid(key) and "n_guid" or "ip"
+		local n_guid = account_arg(bridge, key)
+		if not n_guid and (key:sub(1, 1) == "#" or not is_ip(key)) then
+			say("usage: nml_lift <#number|n_guid|ip>")
+			return
+		end
 		exec(bridge, string.format("UPDATE nitmod_bans SET state = 'lifted' WHERE %s = %s AND state != 'lifted'",
-			col, sql_str(key)))
-		say("lifted the N!tmod bans and mutes of " .. key .. " in the bridge"
-			.. " (copies already in WolfAdmin: also use !unban / !unmute)")
+			n_guid and "n_guid" or "ip", sql_str(n_guid or key)))
+		say("lifted the N!tmod bans and mutes of " .. (n_guid and ("N!tmod account " .. acct(bridge, n_guid)) or key)
+			.. " in the bridge (copies already in WolfAdmin: also use !unban / !unmute)")
 	end)
 end
 
 function commands.nml_importnow(a)
-	local n = import_all(a[1] == "force")
-	say(string.format("%d N!tmod database(s) imported (see the log); files imported before are skipped "
-		.. "unless you use: nml_importnow force", n))
+	local opt = {}
+	for _, v in ipairs(a) do
+		opt[string.lower(v)] = true
+	end
+	local n = import_all(opt.force, opt.dry)
+	if opt.dry then
+		say(string.format("dry run: %d N!tmod database(s) read, nothing written (see the log)", n))
+	else
+		say(string.format("%d N!tmod database(s) imported (see the log); files imported before are skipped "
+			.. "unless you use: nml_importnow force", n))
+	end
 end
 
 -- --------------------------------------------------------------------------

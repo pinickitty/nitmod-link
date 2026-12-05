@@ -5,6 +5,7 @@ All players, GUIDs and IPs here are made up (documentation IP ranges and generat
 
 usage: fixture.py <home> <wolfadmin sqlite.sql>
 Writes <home>/srv1/nitmod/NITMOD_DB.sqlite, <home>/srv2/nitmod_custom/NITMOD_DB.sqlite,
+<home>/srv3/nitmod/NITMOD_DB.sqlite (only imported in phase 2, for the dry run),
 <home>/legacy_eg/etl.db, <home>/legacy_eg/wolfadmin.db and <home>/params.lua (values for the Lua test).
 """
 import base64
@@ -55,15 +56,19 @@ def xpfield(vals):
 def main(home, wa_sql):
     now = int(time.time())
     shutil.rmtree(home, ignore_errors=True)
-    for d in ("legacy_eg", "srv1/nitmod", "srv2/nitmod_custom"):
+    for d in ("legacy_eg", "srv1/nitmod", "srv2/nitmod_custom", "srv3/nitmod"):
         os.makedirs(os.path.join(home, d))
 
     p = {
         "A": make_nguid("TESTALPHA"), "B": make_nguid("TESTBRAVO"), "C": make_nguid("TESTCHARLIE"),
-        "D": make_nguid("TESTDELTA"),
+        "D": make_nguid("TESTDELTA"), "E": make_nguid("TESTECHO"), "F": make_nguid("TESTFOXTROT"),
+        "G": make_nguid("TESTGOLF"),
         "ipA": "192.0.2.10", "ipB": "192.0.2.20", "ipC": "192.0.2.30", "ipD": "192.0.2.40", "ipBan": "198.51.100.77",
+        "ipE": "192.0.2.50", "ipF": "192.0.2.60",
         "clA": "A1" * 16, "clB": "B2" * 16, "clC": "C3" * 16, "clD": "D4" * 16, "clE": "E5" * 16, "clM": "C8" * 16,
         "clIp": "F6" * 16,
+        # S6: E1 claims Echo from a wrong IP, the owner E2 then from Echo's IP; F1, F2, F3 claim Foxtrot
+        "clE1": "1E" * 16, "clE2": "2E" * 16, "clF1": "1F" * 16, "clF2": "2F" * 16, "clF3": "3F" * 16,
     }
     s1 = sqlite3.connect(os.path.join(home, "srv1/nitmod/NITMOD_DB.sqlite"))
     s2 = sqlite3.connect(os.path.join(home, "srv2/nitmod_custom/NITMOD_DB.sqlite"))
@@ -76,7 +81,11 @@ def main(home, wa_sql):
     # Bravo: XP and a running mute; Charlie: permanently banned; Delta: will connect from another IP
     s2.execute(user, ("Bravo", p["B"], p["ipB"], 0, xpfield([0, 900, 50, 0, 0, 0, 0]), now - 40))
     s2.execute(user, ("Char^1lie", p["C"], p["ipC"], 0, xpfield([5] * 7), now - 30))
-    s1.execute(user, ("Delta", p["D"], p["ipD"], 0, xpfield([7, 7, 7, 7, 7, 7, 7]), now - 20))
+    # Delta: N!tmod level 5 (map 5:4), linked by an admin, so the level is given at once
+    s1.execute(user, ("Delta", p["D"], p["ipD"], 5, xpfield([7, 7, 7, 7, 7, 7, 7]), now - 20))
+    # Echo: someone else claims first from a wrong IP; Foxtrot: claims that wait and expire
+    s1.execute(user, ("Echo", p["E"], p["ipE"], 0, xpfield([11] * 7), now - 15))
+    s1.execute(user, ("Foxtrot", p["F"], p["ipF"], 0, xpfield([13] * 7), now - 12))
     # rows N!tmod itself drops: bots and broken GUIDs
     s1.execute(user, ("[BOT]One", "000000000000000000000000BOT00001", "", 0, xpfield([9] * 7), now))
     s2.execute(user, ("broken", "SHORT", "203.0.113.9", 0, xpfield([9] * 7), now))
@@ -88,6 +97,11 @@ def main(home, wa_sql):
                ("Bravo", p["B"], p["ipB"], "", "spam", "12/02/26 10:00:00", str(now + 3600), "Admin"))
     s1.commit()
     s2.commit()
+    # Golf: only in a third file, which phase 2 first reads with nml_importnow dry
+    s3 = sqlite3.connect(os.path.join(home, "srv3/nitmod/NITMOD_DB.sqlite"))
+    s3.executescript(NITMOD_SCHEMA)
+    s3.execute(user, ("Golf", p["G"], "192.0.2.70", 0, xpfield([17] * 7), now - 5))
+    s3.commit()
 
     e = sqlite3.connect(os.path.join(home, "legacy_eg/etl.db"))
     e.execute(ETL_SCHEMA)
@@ -101,7 +115,7 @@ def main(home, wa_sql):
         wa.executescript(fh.read())
     wa.commit()
 
-    for k in ("A", "B", "C", "D"):
+    for k in ("A", "B", "C", "D", "E", "F", "G"):
         p["h" + k] = nm.link_hash(p[k])
     with open(os.path.join(home, "params.lua"), "w") as fh:
         fh.write("return {\n" + "".join("  %s = %r,\n" % (k, v) for k, v in sorted(p.items())) + "}\n")

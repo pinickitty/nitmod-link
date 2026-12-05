@@ -74,6 +74,8 @@ set nml_import "/srv/et/nitmod1/nitmod/NITMOD_DB.sqlite;/srv/et/nitmod2/nitmod_c
 | `nml_bans` | `1` | carry N!tmod bans and mutes over; `0` ignores them |
 | `nml_ipBans` | `1` | refuse players whose IP has a running N!tmod ban (of another account, or of no account) |
 | `nml_levels` | (empty = off) | N!tmod level → WolfAdmin level, e.g. `"1:1,2:2,3:3,4:4,5:5"`; only raises, only to existing levels |
+| `nml_autoLevels` | `0` | `0`: a link approved automatically (by IP) gives the XP at once, its level waits for an admin (`nml_approvelevel`); `1`: the level at once too |
+| `nml_pendingDays` | `7` | a claim that waits for an admin longer than this can be replaced by any later claim (one from the account's IP always replaces it); `0` = never |
 | `nml_wolfadmin` | `wolfadmin.db` | WolfAdmin's database in the mod folder; `""` = no WolfAdmin |
 | `nml_bridge` | `nitmod_import.sqlite` | the bridge database in the mod folder |
 
@@ -84,7 +86,10 @@ Notes
   creates an empty file). The server's user needs read access.
 - **N!tmod databases on other machines:** copy them over (a consistent copy: `sqlite3 NITMOD_DB.sqlite ".backup copy.sqlite"`)
   and list the copies in `nml_import`, or merge them with `nitmod_link.py build` (see [ADMIN.md](ADMIN.md)).
-- Each file in `nml_import` is imported **once**; the bridge's `import_log` remembers it. `nml_importnow force` reads them again.
+- Each file in `nml_import` is imported **once**, in one transaction; the bridge's `import_log` remembers it.
+  `nml_importnow force` reads them again, `nml_importnow dry` shows what an import would read without writing anything.
+  Before an import changes a bridge that already holds data, the module copies it to `nitmod_import.sqlite.bak-<time>`;
+  if that copy fails, nothing is imported.
 
 ## 5. Start and check
 
@@ -93,7 +98,7 @@ Restart the server (a `map` change also reloads the Lua modules; `lua_restart` d
 ```
 Lua 5.4 API: file 'luascripts/nitmod_link/nitmod_link.lua' loaded into Lua VM
 Lua 5.4 API: file 'luascripts/wolfadmin/main.lua' loaded into Lua VM
-nitmod_link: 2.0.4: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
+nitmod_link: 2.1.0: bridge .../legacy_eg/nitmod_import.sqlite, etl.db .../legacy_eg/etl.db, WolfAdmin .../legacy_eg/wolfadmin.db, ...
 nitmod_link: import .../NITMOD_DB.sqlite: 812 users (14 skipped), 3 running bans, 1 running mutes
 [WolfAdmin] Module 1.2.1 (14 April 2020) loaded successfully. ...
 ```
@@ -117,6 +122,15 @@ stay as they are.
 1. Install as above, delete the old `legacy_eg/nitmod_link.lua`.
 2. Change `lua_modules` to the new path (plus WolfAdmin).
 3. Optional: set `nml_import` to let the module read the N!tmod databases itself from now on.
+
+## Upgrading from 2.0
+
+Replace `luascripts/nitmod_link/nitmod_link.lua`; nothing else is needed. On first start 2.1 adds the table `level_grant`
+to the bridge. What changes for admins:
+- A link approved by IP no longer gives a WolfAdmin level by itself; it waits for `nml_approvelevel <cl_guid>`
+  (`set nml_autoLevels 1` keeps 2.0's behaviour).
+- The log names accounts `#<number>` instead of their `n_guid`; commands accept both.
+- `nitmod_link.py build` and `apply` only write with `--write --server host:port` (`--server-stopped` is gone).
 
 ## Backup and rollback
 

@@ -9,7 +9,7 @@ Carries players from **N!tmod** servers (2.3.5 and nitmod_custom) over to an **E
 N!tmod knows players by `n_guid` (from `nitmod/nkey.dat`); ET:Legacy knows them by `cl_guid` (from `etmain/etkey`).
 The two keys only meet on the player's own PC, so each player is **linked** once (`n_guid → cl_guid`), and everything moves along that link.
 
-Version **2.0.4** (2026-12-03). Changes: [CHANGELOG.md](CHANGELOG.md).
+Version **2.1.0** (2026-12-05). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download (server admins)
 
