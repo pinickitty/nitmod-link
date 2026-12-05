@@ -1,5 +1,5 @@
 --[[
-nitmod_link.lua 2.1 - eGmod / ET:Legacy server module: N!tmod players -> legacy_eg
+nitmod_link.lua 2.2 - eGmod / ET:Legacy server module: N!tmod players -> legacy_eg
 
 What it does
   * One-time import: reads the N!tmod databases named in nml_import (NITMOD_DB.sqlite of
@@ -28,6 +28,8 @@ What it does
         level, once per link, and only ever raises the WolfAdmin level. A link that was
         approved automatically (by IP) carries the XP at once, but the level waits for an
         admin (nml_approvelevel) unless nml_autoLevels is 1.
+  * A linked player who still sends nm_link is told they can remove it: every server they join
+    sees it, and the hash is not a strong secret (docs/METHODOLOGY.md, nkey).
   * The game log never holds an n_guid: accounts are shown as #<number> (their number in
     the bridge), which every console command accepts in place of the n_guid.
 
@@ -58,7 +60,7 @@ Server console (<account> = n_guid or #number)
 ]]
 
 local MODNAME = "nitmod_link"
-local VERSION = "2.1.0"
+local VERSION = "2.2.0"
 local NSKILLS = 7
 local LINK_SALT = "eGmod-nitmod-link:"
 local FOREVER = 2147483647          -- WolfAdmin has no permanent ban: expire at the end of int32 time
@@ -1026,6 +1028,21 @@ local function sanctions(bridge, wa, cl_guid, ip, claimed)
 	return refuse
 end
 
+-- true when the player sent nm_link and every account behind it is applied to this cl_guid: the hash has done
+-- its job here, and keeping it in the userinfo only shows it to every other server (see METHODOLOGY.md, nkey)
+local function done_linking(bridge, cl_guid, claimed)
+	if #claimed == 0 then
+		return false
+	end
+	for _, u in ipairs(claimed) do
+		local link = rows(bridge, "SELECT cl_guid, status FROM guid_link WHERE n_guid = " .. sql_str(u.n_guid))[1]
+		if not link or link.cl_guid ~= cl_guid or link.status ~= "applied" then
+			return false
+		end
+	end
+	return true
+end
+
 local function on_connect(clientNum)
 	local ui = et.trap_GetUserinfo(clientNum)
 	local cl_guid = string.upper(et.Info_ValueForKey(ui, "cl_guid") or "")
@@ -1061,6 +1078,10 @@ local function on_connect(clientNum)
 					notes[#notes + 1] = "your N!tmod admin level has been carried over"
 				elseif level == "waiting" then
 					notes[#notes + 1] = "your N!tmod admin level waits for an admin"
+				end
+				if done_linking(bridge, cl_guid, claimed) then
+					notes[#notes + 1] = "you are linked and no longer need nm_link: run set_nmlink with -Remove "
+						.. "(or --remove), as every server you join sees it"
 				end
 			end)
 			if wa then

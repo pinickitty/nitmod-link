@@ -12,13 +12,22 @@
 
   Run:  powershell -ExecutionPolicy Bypass -File set_nmlink.ps1
   Then restart ET:Legacy (or paste the printed command into the console) and
-  join the eGmod server. -Remove takes the line out again.
+  join the eGmod server. -Remove takes the line out again: do that once the
+  server says your XP has been carried over, because every server you join
+  sees the line.
+
+  -Once writes the line to etmain\nmlink.cfg instead of autoexec.cfg. Run it in
+  the game console with  /exec nmlink.cfg  just before you join the eGmod
+  server; it is gone when you quit the game, so other servers never see it.
+  -Server host:port adds the connect to that file.
 #>
 param(
     [string]$HomePath = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ETLegacy'),
     [string[]]$NKey,
     [switch]$NoWrite,
-    [switch]$Remove
+    [switch]$Remove,
+    [switch]$Once,
+    [string]$Server
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,15 +61,26 @@ function Get-LinkHash([string]$guid) {
 $autoexec = Join-Path $HomePath 'legacy\autoexec.cfg'
 if (-not (Test-Path $autoexec)) { $autoexec = Join-Path $HomePath 'etmain\autoexec.cfg' }
 
+# etmain is searched whatever mod the client runs
+$onceCfg = Join-Path $HomePath 'etmain\nmlink.cfg'
+
 $lines = @()
 if (Test-Path $autoexec) { $lines = @(Get-Content $autoexec | Where-Object { $_ -notmatch '^\s*setu\s+nm_link\b' }) }
 
 if ($Remove) {
-    Set-Content -Path $autoexec -Value $lines -Encoding ASCII
-    Write-Host "Removed nm_link from $autoexec"
+    if (Test-Path $autoexec) { Set-Content -Path $autoexec -Value $lines -Encoding ASCII }
+    if (Test-Path $onceCfg) { Remove-Item -Path $onceCfg -Force }
+    Write-Host "Removed nm_link from $autoexec (and $onceCfg)"
     exit 0
 }
+if ($Server) {
+    # only host:port characters: the address goes into a cfg file
+    if (-not $Once) { Write-Host "-Server only goes with -Once"; exit 1 }
+    if ($Server -cnotmatch '\A[][A-Za-z0-9.:-]{1,80}\z') { Write-Host "bad -Server address"; exit 1 }
+}
 
+# -File passes "a,b" as one string
+if ($NKey) { $NKey = @($NKey | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
 if (-not $NKey) {
     $roots = @($HomePath,
                (Join-Path ${env:ProgramFiles(x86)} 'Wolfenstein - Enemy Territory'),
@@ -78,7 +98,7 @@ foreach ($f in $NKey) {
     $g = Get-NGuid $f
     if (-not $g) { Write-Host "skipped $f (not a valid N!tmod key)"; continue }
     $hashes += Get-LinkHash $g
-    Write-Host ("found  {0}  (GUID ends in {1})" -f $f, $g.Substring(24))
+    Write-Host ("found  {0}  (GUID ends in {1})" -f $f, $g.Substring(28))
 }
 $hashes = @($hashes | Select-Object -Unique | Select-Object -First 4)
 if (-not $hashes) { exit 1 }
@@ -86,8 +106,20 @@ if (-not $hashes) { exit 1 }
 $cmd = 'setu nm_link "' + ($hashes -join ',') + '"'
 Write-Host ""
 Write-Host "Console command:  /$cmd"
-if (-not $NoWrite) {
-    New-Item -ItemType Directory -Force -Path (Split-Path $autoexec) | Out-Null
-    Set-Content -Path $autoexec -Value ($lines + $cmd) -Encoding ASCII
-    Write-Host "Written to $autoexec - restart ET:Legacy, then join the eGmod server."
+if ($NoWrite) { exit 0 }
+if ($Once) {
+    $cfg = @('// set_nmlink: your N!tmod link hash, sent until you quit the game', $cmd)
+    if ($Server) { $cfg += "connect $Server" }
+    New-Item -ItemType Directory -Force -Path (Split-Path $onceCfg) | Out-Null
+    Set-Content -Path $onceCfg -Value $cfg -Encoding ASCII
+    if (Test-Path $autoexec) { Set-Content -Path $autoexec -Value $lines -Encoding ASCII }
+    Write-Host "Written to $onceCfg (nothing in autoexec.cfg)."
+    if ($Server) { Write-Host "In ET:Legacy, open the console and type:  /exec nmlink.cfg   (it joins $Server)" }
+    else { Write-Host "In ET:Legacy, open the console, type  /exec nmlink.cfg  and then join the eGmod server." }
+    Write-Host "Once the server says your XP has been carried over you don't need it again."
+    exit 0
 }
+New-Item -ItemType Directory -Force -Path (Split-Path $autoexec) | Out-Null
+Set-Content -Path $autoexec -Value ($lines + $cmd) -Encoding ASCII
+Write-Host "Written to $autoexec - restart ET:Legacy, then join the eGmod server."
+Write-Host "Once the server says your XP has been carried over, run this again with -Remove: every server you join sees the line."

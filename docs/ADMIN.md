@@ -8,7 +8,8 @@ A link joins one N!tmod account (`n_guid`) to one ET:Legacy identity (`cl_guid`)
    `nm_link`: one or more SHA-1 hashes of their N!tmod GUIDs. On the next connect the module finds the account with that
    hash and links it: at once if the player's IP equals N!tmod's last IP for that account (`nml_autoApprove ip`),
    otherwise as **pending** until an admin approves. A pending claim from the same `cl_guid` that later connects from
-   the account's IP is approved then.
+   the account's IP is approved then. Once the link is applied, a player who still sends `nm_link` is told on each join
+   that they no longer need it (the hash is not a strong secret, see `docs/METHODOLOGY.md`, nkey).
 2. **Harvest.** Players who play on a N!tmod server with an ET:Legacy client send both GUIDs to that server.
    `nitmod_link.py harvest` reads them over rcon and stores approved links. No player action needed.
 3. **By hand.** `nml_link <#number|n_guid> <cl_guid>` (rcon) or `nitmod_link.py link`.

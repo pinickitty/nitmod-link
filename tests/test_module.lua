@@ -130,5 +130,18 @@ else
 	console("nml_importnow force")
 	console("nml_status")
 end
+-- C (S1): a linked player who still sends nm_link is told to remove it; one whose claim waits is not
+local function told(c)
+	for _, s in ipairs(M.sent) do
+		if s:find("^" .. c .. ": ") and s:find("no longer need nm_link", 1, true) then return true end
+	end
+	return false
+end
+if phase == "1" then
+	assert(told(0) and told(11), "Alpha and Echo's owner not told to remove nm_link")
+	assert(not told(5) and not told(10) and not told(8), "told a player who is not linked")
+else
+	assert(told(0) and told(5) and told(13), "linked players not told to remove nm_link")
+end
 for _, s in ipairs(M.sent) do print("[sent] " .. s) end
 print("PHASE " .. phase .. " DONE")

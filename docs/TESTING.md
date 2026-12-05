@@ -23,7 +23,7 @@ All test data is **synthetic** (`tests/fixture.py`): generated GUIDs, documentat
 | step | file | checks |
 |---|---|---|
 | Python unit tests | `tests/test_python.py` | `cl_guid` from etkey (vector from ET:Legacy's `md5.c`), standard MD5 at seed 0, `n_guid` from both `nkey.dat` formats and rejection of bad files, XP field parsing (odd and broken values), GUID rules, merge modes, rcon `status`/`dumpuser` parsing, harvest with canned replies (colour codes, bots, duplicate names, `nc_guid`, dropped reply), links (one owner, only a manual link replaces a rejected one, an approved pair replaces a pending claim). **S8:** `build` and `apply` without `--write` write nothing (the bridge is not even created); `--write` without `--server` refused; refused while a fake server answers `getstatus`; `apply --write` refused while another process holds `etl.db` open; `build --write` strips the port from IPs; a second `build --write` reports 0 new / 0 updated and leaves the rows equal to its backup; a trigger failing on the second player leaves **both** files unchanged (one transaction); `apply --write` backs up both files, a second run applies 0; `pending` lists a waiting level, `approve-level` approves it |
-| player helpers | `tests/test_helpers.py` | `set_nmlink.sh` on a made-up client home writes `setu nm_link "<hash>,<hash>"` with the same hashes as `nitmod_link.py` (`nkey.dat` and `nckey.dat`), replaces an old line, keeps other lines, never prints a whole GUID, `--remove` works; `set_nmlink.ps1` writes `setu` (text check); `PLAYERS.md` says `setu`, not `set` |
+| player helpers | `tests/test_helpers.py` | `set_nmlink.sh` on a made-up client home writes `setu nm_link "<hash>,<hash>"` with the same hashes as `nitmod_link.py` (`nkey.dat` and `nckey.dat`), replaces an old line, keeps other lines, never prints a whole GUID, `--remove` works; the one-time mode (`--once`) writes only `etmain/nmlink.cfg` (plus `connect` with `--server`) and takes the line out of `autoexec.cfg`, a `--server` that could add commands is refused, `--remove` deletes `nmlink.cfg`, only the last 4 GUID characters are printed; on Windows the same checks run `set_nmlink.ps1`; `PLAYERS.md` says `setu`, not `set`, and explains `/exec nmlink.cfg` |
 | MD5 cross-check | `tests/md5/run_md5_check.sh` | Python `cl_guid` equals ET:Legacy's own `Com_MD5FileETCompat` (compiled from the checkout) on three keys |
 | Lua build | `tests/build_lua.sh` | Lua 5.4.3 + luasql.sqlite3 from ET:Legacy's bundled sources |
 | module scenarios ×2 | `tests/fixture.py`, `tests/test_module.lua`, `tests/check_state.py` | the whole module against three N!tmod databases, `etl.db` and a fresh WolfAdmin database, once with stock luasql and once with eGmod-style luasql (`PHANTOM=1`); the two logs must match |
@@ -67,6 +67,16 @@ Phase 2 (module reloaded, first call is `et_ClientConnect` as after `lua_restart
 `check_state.py` then asserts every link and its method, XP blob, medal blob, bridge ban state, WolfAdmin player/ban/mute
 row and level, the `level_grant` rows, the two bridge backups (valid, the first without the third file's account, the
 second with it), and runs `integrity_check` on all three databases and `foreign_key_check` on WolfAdmin's.
+
+## Results (2026-12-05, 2.2.0)
+
+- `tests/run_all.sh`: all steps pass (same setup as 2.1.0), including the new helper checks and the module scenarios'
+  check that linked players who still send `nm_link` are told they no longer need it (and unlinked or pending ones are not).
+- `python tests/test_helpers.py` on Windows 11 runs the same helper checks against both `set_nmlink.sh` (Git Bash) and
+  `set_nmlink.ps1` (Windows PowerShell 5.1); `python tests/test_python.py` passes there too.
+- The helper test found that `set_nmlink.sh` accepted a `--server` value with a newline (its check was line-based);
+  fixed before release.
+- Not re-run for 2.2: the live tests below. Not tested live: `/exec nmlink.cfg` from `etmain` in a real client.
 
 ## Results (2026-12-05, 2.1.0)
 

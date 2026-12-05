@@ -9,7 +9,7 @@ Carries players from **N!tmod** servers (2.3.5 and nitmod_custom) over to an **E
 N!tmod knows players by `n_guid` (from `nitmod/nkey.dat`); ET:Legacy knows them by `cl_guid` (from `etmain/etkey`).
 The two keys only meet on the player's own PC, so each player is **linked** once (`n_guid → cl_guid`), and everything moves along that link.
 
-Version **2.1.0** (2026-12-05). Changes: [CHANGELOG.md](CHANGELOG.md).
+Version **2.2.0** (2026-12-05). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download (server admins)
 
@@ -32,7 +32,7 @@ Get the zips from the [Releases](https://github.com/pinickitty/nitmod-link/relea
 | `install/install_server.sh` | game server | installs both Lua files (and WolfAdmin, if given) and applies the one-line WolfAdmin change |
 | `install/server.cfg.example` | game server | the config lines to add |
 | `nitmod_link.py` | anywhere with Python 3.8+ | optional admin tool: build the bridge from copied databases, harvest links over rcon, inspect, bulk apply |
-| `client/set_nmlink.ps1`, `client/set_nmlink.sh` | player's PC | puts the player's link hash into `autoexec.cfg` |
+| `client/set_nmlink.ps1`, `client/set_nmlink.sh` | player's PC | makes the player's link line, for one game session (`-Once`) or in `autoexec.cfg` |
 | `tests/` | Linux / WSL | the full test suite (synthetic data only) |
 | `tools/build_release.py` | anywhere with Python 3.8+ | builds the two release zips |
 | `docs/` | | how it works and how to use it |
@@ -50,7 +50,8 @@ install/install_server.sh /path/to/server/legacy_eg /path/to/wolfadmin-1.2.x
 # 3. restart the server and check over rcon:
 #      nml_status
 ```
-Players run `client/set_nmlink.ps1` (Windows) or `client/set_nmlink.sh` (Linux/macOS) once, restart the game and join.
+Players run `client/set_nmlink.ps1 -Once` (Windows) or `client/set_nmlink.sh --once` (Linux/macOS), type `/exec nmlink.cfg`
+in the game console and join ([docs/PLAYERS.md](docs/PLAYERS.md)).
 
 ## Documentation
 

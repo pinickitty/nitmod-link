@@ -239,10 +239,13 @@ N!tmod key files itself:
 | N!tmod key | `Documents\ETLegacy\nitmod\nkey.dat`, or `nitmod\nkey.dat` in the old ET 2.60b install folder |
 | nitmod_custom key | `Documents\ETLegacy\nitmod_custom\nckey.dat` (same places) |
 
-It adds one line (`setu nm_link "..."`) to their `autoexec.cfg`. The key files never leave the player's PC; the server
-only sees a hash of the N!tmod ID. On their next join they get the message
-`your N!tmod XP has been carried over`; then they can take the line out again (`-Remove` / `--remove`), because every
-server they join sees it (see [PLAYERS.md](PLAYERS.md#is-it-safe)).
+It makes one line, `setu nm_link "..."`. Tell players to use the one-time mode,
+`set_nmlink.ps1 -Once -Server <your server's address>` (or `sh set_nmlink.sh --once --server ...`), and then type
+`/exec nmlink.cfg` in the game console: the line goes only to your server and is gone when they quit the game. Without
+`-Once` the line goes into their `autoexec.cfg` and every server they join sees it (see
+[PLAYERS.md](PLAYERS.md#is-it-safe)). The key files never leave the player's PC; the server only sees a hash of the
+N!tmod ID. On their next join they get the message `your N!tmod XP has been carried over`. A linked player who still
+sends the line is told `you are linked and no longer need nm_link` on every join until they remove it.
 
 If the player's IP differs from the one N!tmod last saw for that account, the link waits for you:
 `nml_pending` lists waiting links, `nml_approve #<number>` approves one. Everyday admin work is in [ADMIN.md](ADMIN.md).

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.0 (2026-12-05)
+S1, option C (the owner's decision of 2026-12-05; no protocol change, `nm_link` stays as it is): the hash goes only
+where it is needed. Recorded in `docs/METHODOLOGY.md`, section nkey.
+- **Player helpers, one-time mode:** `set_nmlink.ps1 -Once [-Server host:port]` / `set_nmlink.sh --once [--server
+  host:port]` write the line to `etmain/nmlink.cfg` instead of `autoexec.cfg` (and take it out of `autoexec.cfg`). The
+  player types `/exec nmlink.cfg` just before joining; the line lasts until they quit the game, so other servers never
+  see it. `-Server` adds `connect host:port` to the file; only host:port characters are accepted. `-Remove` /
+  `--remove` also deletes `nmlink.cfg`. The helpers show only the last 4 characters of each GUID (were 8).
+  `set_nmlink.ps1 -NKey a,b` also works under `-File`.
+- **Module:** a player whose every presented account is linked to their own `cl_guid` and applied is told on each join
+  `you are linked and no longer need nm_link: run set_nmlink with -Remove (or --remove), as every server you join sees
+  it`. No log, database or cvar change.
+- Docs: `PLAYERS.md`, `SERVER_SETUP.md` and the README recommend the one-time mode; `INSTALL.md` "Upgrading from 2.1";
+  `ADMIN.md` mentions the reminder.
+- legacy_eg masks `nm_link` in its `Userinfo:` log line (its own repository, part of option C).
+- Tests: the helper test covers the one-time mode, `--server` refusals, `--remove` and the 4-character display, and on
+  Windows runs `set_nmlink.ps1` too; the module scenarios check who gets the reminder.
+
 ## 2.1.0 (2026-12-05)
 Fixes for the security findings of legacy_eg's step 5 review (S1, S3, S4, S6, S8).
 - **S3, n_guid out of the logs:** the module no longer prints an `n_guid` anywhere (game log, console replies, chat).

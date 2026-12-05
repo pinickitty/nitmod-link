@@ -132,6 +132,12 @@ to the bridge. What changes for admins:
 - The log names accounts `#<number>` instead of their `n_guid`; commands accept both.
 - `nitmod_link.py build` and `apply` only write with `--write --server host:port` (`--server-stopped` is gone).
 
+## Upgrading from 2.1
+
+Replace `luascripts/nitmod_link/nitmod_link.lua` and give players the new `client/set_nmlink.ps1` / `set_nmlink.sh`.
+No database or cvar changes. Players linked already who still send `nm_link` are told on each join that they can remove
+it; the helpers' new one-time mode (`-Once` / `--once`) sends the line for one game session only.
+
 ## Backup and rollback
 
 Before installing, keep copies of `etl.db`, the bridge and (if present) `wolfadmin.db`, made with the server stopped or with

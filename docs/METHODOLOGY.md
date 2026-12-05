@@ -151,8 +151,8 @@ one consumer GPU** (hashcat-class SHA-1, ~2·10¹⁰/s), about 3 hours on 8 CPU 
 date is roughly known. The salt stops precomputed tables, not this. N!tmod also shows the last 8 characters ("UserID")
 in admin commands; those alone give the clock part away almost at once.
 
-**Who can get a hash, and what it buys them.** The helper puts `setu nm_link` in `autoexec.cfg`, so **every** server
-the player joins receives the hash in the userinfo (and many log the whole userinfo). Its owner, or anyone who reads
+**Who can get a hash, and what it buys them.** A `setu nm_link` line in `autoexec.cfg` (the helper's default) sends
+the hash to **every** server the player joins, in the userinfo (and many log the whole userinfo). Its owner, or anyone who reads
 its logs, can recover the NGUID and with it pose as the player on N!tmod servers, where the NGUID is the only login
 (admin level, XP, getting the player banned). On *our* server the NGUID gives nothing the hash does not already give:
 claiming needs only the hash, and the IP check, the one-owner rule and admin approval guard that. N!tmod server owners
@@ -174,8 +174,20 @@ A keyed hash (HMAC with a server secret) is not an option: the client must compu
 module can afford makes a 2^40 space safe, and B breaks every player's setup to buy a constant factor. Limiting where the
 hash goes removes most of the exposure without touching the protocol.
 
-**Decision:** 2.1 changes no protocol. It does A (players and admins are told plainly, [PLAYERS.md](PLAYERS.md#is-it-safe)
-asks players to remove the line once linked) and hands the rest of C and B to the owner to decide (CHANGELOG 2.1.0).
+**Decision (2026-12-05):** 2.1 changed no protocol and did A (players and admins are told plainly,
+[PLAYERS.md](PLAYERS.md#is-it-safe) asks players to remove the line once linked). The owner then chose **option C
+alone**, on 2026-12-05: no slow hash (B), no protocol change; `nm_link` stays SHA-1 of the salt and the NGUID. C is done
+in two places:
+- **nitmod_link 2.2.0:** the helpers' one-time mode (`set_nmlink.ps1 -Once [-Server host:port]`,
+  `set_nmlink.sh --once [--server host:port]`) writes the line to `etmain/nmlink.cfg`, which the player runs with
+  `/exec nmlink.cfg` just before joining: the hash goes to our server only and is gone when the game quits. `-Remove` /
+  `--remove` also deletes that file. The module tells a player whose every presented account is linked to their own
+  `cl_guid` and applied that they no longer need `nm_link`, on each join while they still send it. The helpers print
+  only the last 4 GUID characters. `PLAYERS.md` and `SERVER_SETUP.md` recommend the one-time mode.
+- **legacy_eg:** masks `nm_link` in its `Userinfo:` log line, as it already does `n_guid` (done in that repository).
+
+What C does not cover: a player who keeps the line in `autoexec.cfg` and ignores the reminder still sends the hash to
+every server; any server they joined before removing it may have logged it.
 
 ## Limits and known gaps
 
