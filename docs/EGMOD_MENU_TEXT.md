@@ -5,7 +5,8 @@
 **Updated:** 2026-12-03, adding issue 2; later the same day, adding what the workaround for issue 2 was checked against
 live (the build on the test server was unchanged); then adding a summary of the day's testing; then adding where
 the workaround for issue 2 is published (nitmod_link 2.0.3 release); then adding a note on `GeoIP.dat` under
-`legacy_eg`.
+`legacy_eg`. **Updated 2026-12-05:** the wrapper is now published in the nitmod_link 2.2.0 release (the older releases
+were taken down; the wrapper is unchanged since 2.0.3).
 
 1. [In-game menus show raw `MSGID_…` keys when the mod folder is not `legacy`](#1-in-game-menus-show-raw-msgid-keys-when-the-mod-folder-is-not-legacy) (cgame/ui)
 2. [luasql returns a row of NULLs for a query that finds nothing](#2-luasql-returns-a-row-of-nulls-for-a-query-that-finds-nothing) (qagame), which breaks WolfAdmin
@@ -170,12 +171,12 @@ eGmod on our test server (same build as above, live tests with a real ET:Legacy 
 All of these go through the "find one" queries that fail without the wrapper. A fix in eGmod would make the wrapper
 unnecessary and also fix any other Lua module that uses luasql.
 
-The wrapper is published with nitmod_link 2.0.3 (GPL-3.0, https://github.com/pinickitty/nitmod-link/releases/tag/v2.0.3),
+The wrapper is published with nitmod_link 2.2.0 (GPL-3.0, https://github.com/pinickitty/nitmod-link/releases/tag/v2.2.0),
 so servers running eGmod with WolfAdmin will carry it until a fixed build is out:
 
-- `nitmod_link-2.0.3-with-wolfadmin.zip` contains WolfAdmin 1.2.1 with the line above already changed and the wrapper
+- `nitmod_link-2.2.0-with-wolfadmin.zip` contains WolfAdmin 1.2.1 with the line above already changed and the wrapper
   added (both listed in the zip's `wolfadmin/CHANGES.txt`);
-- `nitmod_link-2.0.3.zip` adds the wrapper to an existing WolfAdmin and changes the line (`install/install_server.sh`).
+- `nitmod_link-2.2.0.zip` adds the wrapper to an existing WolfAdmin and changes the line (`install/install_server.sh`).
 
 On a luasql that already returns `nil` for an empty result (stock ET:Legacy's, checked by our tests) the wrapper
 changes nothing, so it can stay in place after eGmod is fixed.
